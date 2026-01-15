@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Camera,
   Wheat,
+  IdCard,
 } from 'lucide-react';
 
 export default function ModulesPage() {
@@ -84,6 +85,14 @@ export default function ModulesPage() {
       path: '/feed-registry',
       color: 'bg-orange-50 hover:border-orange-300 border-orange-100',
       textColor: 'text-orange-900',
+    },
+    {
+      title: 'İzin Takip',
+      description: 'Personel puantaj/izin kodları ve raporlar.',
+      icon: <IdCard size={32} className="text-sky-600" />,
+      path: '/izin-takip',
+      color: 'bg-sky-50 hover:border-sky-300 border-sky-100',
+      textColor: 'text-sky-900',
     },
   ];
 
