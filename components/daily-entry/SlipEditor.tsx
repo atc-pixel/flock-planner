@@ -9,9 +9,13 @@ type RowKey = "solid" | "dirty" | "broken";
 export default function SlipEditor({
   slip,
   onChange,
+  coopOptions = [],
+  coopDisabled = false,
 }: {
   slip: ParsedSlip;
   onChange: (next: ParsedSlip) => void;
+  coopOptions?: string[];
+  coopDisabled?: boolean;
 }) {
   const rows = ensureAllLevels(Array.isArray(slip.rows) ? slip.rows : []);
 
@@ -44,12 +48,30 @@ export default function SlipEditor({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block">
             <div className="text-xs font-medium text-slate-600">Kümes</div>
-            <input
+            <select
               value={slip.coop === "-" ? "" : slip.coop}
-              onChange={(e) => onChange({ ...slip, coop: (e.target.value.trim() || "-") as any })}
+              onChange={(e) => {
+                const v = e.target.value.trim().toUpperCase();
+                onChange({ ...slip, coop: v ? v : "-" });
+              }}
+              disabled={coopDisabled || coopOptions.length === 0}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-              placeholder="T3"
-            />
+            >
+              {coopDisabled ? (
+                <option value="">Yükleniyor...</option>
+              ) : coopOptions.length === 0 ? (
+                <option value="">Kümes bulunamadı</option>
+              ) : (
+                <>
+                  <option value="">Kümes seçin...</option>
+                  {coopOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
           </label>
 
           <label className="block">
@@ -70,7 +92,6 @@ export default function SlipEditor({
                 onChange({ ...slip, bottomRight: (e.target.value.trim() || "-") as any })
               }
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-              placeholder="56,6"
             />
           </label>
         </div>

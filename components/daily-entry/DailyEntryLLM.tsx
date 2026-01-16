@@ -7,10 +7,16 @@ import JsonPanels from "./JsonPanels";
 import { useFlocks } from "./useFlocks";
 
 import type { ParsedSlip, Row, Cell, FirestoreDraft } from "./types";
-import { ensureAllLevels, deriveDaily, parseDDMMYYYYToDate, formatYYYYMMDD, todayMidnightLocal } from "./utils";
+import {
+  ensureAllLevels,
+  deriveDaily,
+  formatDDMMYYYY,
+  formatYYYYMMDD,
+  yesterdayMidnightLocal,
+} from "./utils";
 
 import { db } from "@/lib/firebase";
-import { doc, setDoc, serverTimestamp, Timestamp } from "firebase/firestore";
+import { doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 
 export default function DailyEntryLLM() {
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -27,6 +33,14 @@ export default function DailyEntryLLM() {
   const { loading: flocksLoading, flocks } = useFlocks();
   const [selectedFlockId, setSelectedFlockId] = useState<string>("");
   const [mortality, setMortality] = useState<number>(0);
+  const coopOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of flocks) {
+      const v = String(f.coopId ?? "").trim().toUpperCase();
+      if (v) set.add(v);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [flocks]);
 
   async function analyze() {
     if (!imageDataUrl) return;
@@ -49,10 +63,13 @@ export default function DailyEntryLLM() {
 
       const parsed = data?.parsed as ParsedSlip;
       const rows = ensureAllLevels(Array.isArray(parsed?.rows) ? parsed.rows : []);
+      const defaultDate = formatDDMMYYYY(yesterdayMidnightLocal());
+      const parsedDate = typeof parsed?.date === "string" ? parsed.date : "-";
+      const parsedCoop = String(parsed?.coop ?? "-").trim().toUpperCase() || "-";
 
       setSlip({
-        coop: parsed?.coop ?? "-",
-        date: parsed?.date ?? "-",
+        coop: parsedCoop,
+        date: parsedDate === "-" ? defaultDate : parsedDate,
         rows,
         back: {
           dirty: parsed?.back?.dirty ?? "-",
@@ -75,12 +92,22 @@ export default function DailyEntryLLM() {
     if (flocksLoading) return;
     if (slip.coop === "-") return;
 
-    const coopFlocks = flocks.filter((f) => f.coopId === slip.coop);
+    // Kümes listesinde yoksa kaydetmeyi engellemek için seçimi sıfırla
+    const normalized = String(slip.coop || "").trim().toUpperCase();
+    if (coopOptions.length > 0 && normalized && !coopOptions.includes(normalized)) {
+      setSlip((prev) => (prev ? { ...prev, coop: "-" } : prev));
+      setSelectedFlockId("");
+      return;
+    }
+
+    const coopFlocks = flocks.filter(
+      (f) => String(f.coopId ?? "").trim().toUpperCase() === normalized
+    );
     if (coopFlocks.length === 0) return;
 
     const stillValid = coopFlocks.some((f) => f.id === selectedFlockId);
     if (!stillValid) setSelectedFlockId(coopFlocks[0].id);
-  }, [slip, flocks, flocksLoading, selectedFlockId]);
+  }, [slip, flocks, flocksLoading, selectedFlockId, coopOptions]);
 
   const derived = useMemo(() => (slip ? deriveDaily(slip) : null), [slip]);
 
@@ -110,6 +137,10 @@ export default function DailyEntryLLM() {
       setSaveErr("Kümes boş olamaz.");
       return;
     }
+    if (coopOptions.length > 0 && !coopOptions.includes(String(coopId).toUpperCase())) {
+      setSaveErr("Kümes seçimi geçersiz.");
+      return;
+    }
     if (!selectedFlockId) {
       setSaveErr("Flock seçilmedi.");
       return;
@@ -120,8 +151,8 @@ export default function DailyEntryLLM() {
       // Tarih parse et - slip.date DD-MM-YYYY formatında
       let dateObj = derived.dateObj;
       if (!dateObj) {
-        // Parse edilemezse bugünü kullan
-        dateObj = todayMidnightLocal();
+        // Parse edilemezse dünü kullan
+        dateObj = yesterdayMidnightLocal();
       }
 
       const dateTs = Timestamp.fromDate(dateObj);
@@ -142,7 +173,24 @@ export default function DailyEntryLLM() {
         createdBy: "llm_entry",
       };
 
-      await setDoc(doc(db, "daily_logs", docId), payload, { merge: true });
+      const solidsByLevel: Record<string, number> = {};
+      for (const r of slip.rows) {
+        solidsByLevel[String(r.level)] = r.solid === "-" ? 0 : r.solid;
+      }
+
+      const solidsPayload = {
+        coopId,
+        flockId: selectedFlockId,
+        date: dateTs,
+        solidsByLevel,
+        createdAt,
+        createdBy: "llm_entry",
+      };
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, "daily_logs", docId), payload, { merge: true });
+      batch.set(doc(db, "daily_log_solids", docId), solidsPayload, { merge: true });
+      await batch.commit();
 
       setSaveMsg("Kaydedildi ✅");
       setTimeout(() => setSaveMsg(null), 3000);
@@ -199,6 +247,8 @@ export default function DailyEntryLLM() {
           <SlipEditor
             slip={slip}
             onChange={(next) => setSlip(next)}
+            coopOptions={coopOptions}
+            coopDisabled={flocksLoading}
           />
           <JsonPanels 
             slip={slip} 

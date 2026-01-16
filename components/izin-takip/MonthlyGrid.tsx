@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import { eachDayOfInterval, format, isSunday } from "date-fns";
 import type { EntriesByWorkerAndDay, LeaveStatus, Worker } from "./types";
 import { monthRange, ymd } from "./monthUtils";
-import { statusColorClasses } from "./statusStyle";
+import { statusColorClasses, statusLabel } from "./statusStyle";
 
 function getStatusForCell(
   entries: EntriesByWorkerAndDay,
@@ -32,19 +32,25 @@ export function MonthlyGrid({
 
   const [tooltip, setTooltip] = useState<{
     open: boolean;
+    title: string;
     text: string;
     x: number;
     y: number;
-  }>({ open: false, text: "", x: 0, y: 0 });
+  }>({ open: false, title: "", text: "", x: 0, y: 0 });
 
-  const placeTooltip = (clientX: number, clientY: number, text: string) => {
+  const placeTooltip = (
+    clientX: number,
+    clientY: number,
+    title: string,
+    text: string
+  ) => {
     // Tooltip boyutu sabit değil, ama yaklaşık bir kutu varsayıp ekranda tutuyoruz.
     const maxW = 360;
     const maxH = 140;
     const pad = 12;
     const x = Math.min(clientX + 12, Math.max(pad, window.innerWidth - maxW - pad));
     const y = Math.min(clientY + 12, Math.max(pad, window.innerHeight - maxH - pad));
-    setTooltip({ open: true, text, x, y });
+    setTooltip({ open: true, title, text, x, y });
   };
 
   if (workers.length === 0) {
@@ -115,9 +121,7 @@ export function MonthlyGrid({
                     : undefined;
 
                   const tooltipText =
-                    status === "EXCUSE" && note && String(note).trim()
-                      ? String(note).trim()
-                      : "";
+                    note && String(note).trim() ? String(note).trim() : "";
 
                   return (
                     <td
@@ -129,11 +133,11 @@ export function MonthlyGrid({
                         onClick={() => onPickCell({ workerId: w.id, date: d })}
                         onMouseEnter={(e) => {
                           if (!tooltipText) return;
-                          placeTooltip(e.clientX, e.clientY, tooltipText);
+                          placeTooltip(e.clientX, e.clientY, statusLabel(status), tooltipText);
                         }}
                         onMouseMove={(e) => {
                           if (!tooltipText) return;
-                          placeTooltip(e.clientX, e.clientY, tooltipText);
+                          placeTooltip(e.clientX, e.clientY, statusLabel(status), tooltipText);
                         }}
                         onMouseLeave={() => {
                           if (!tooltipText) return;
@@ -167,7 +171,7 @@ export function MonthlyGrid({
           }}
         >
           <div className="text-[10px] font-extrabold text-slate-300 mb-1">
-            Mazeret Notu
+            Not · {tooltip.title}
           </div>
           {tooltip.text}
         </div>

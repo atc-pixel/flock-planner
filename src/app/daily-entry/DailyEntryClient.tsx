@@ -14,7 +14,7 @@ export default function DailyEntryClient() {
   const pathname = usePathname();
   const sp = useSearchParams();
 
-  const tab = (sp.get("tab") as TabKey) || "llm";
+  const tab = (sp.get("tab") as TabKey) || "manual";
 
   const setTab = (t: TabKey) => {
     const params = new URLSearchParams(sp.toString());
@@ -38,19 +38,6 @@ export default function DailyEntryClient() {
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => setTab("llm")}
-            className={[
-              "rounded-xl px-3 py-2 text-sm font-semibold transition",
-              tab === "llm"
-                ? "bg-slate-900 text-white"
-                : "bg-slate-50 text-slate-700 hover:bg-slate-100",
-            ].join(" ")}
-          >
-            LLM ile Oku
-          </button>
-
-          <button
-            type="button"
             onClick={() => setTab("manual")}
             className={[
               "rounded-xl px-3 py-2 text-sm font-semibold transition",
@@ -60,6 +47,19 @@ export default function DailyEntryClient() {
             ].join(" ")}
           >
             Manuel Giriş
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("llm")}
+            className={[
+              "rounded-xl px-3 py-2 text-sm font-semibold transition",
+              tab === "llm"
+                ? "bg-slate-900 text-white"
+                : "bg-slate-50 text-slate-700 hover:bg-slate-100",
+            ].join(" ")}
+          >
+            LLM ile Oku
           </button>
         </div>
       </div>

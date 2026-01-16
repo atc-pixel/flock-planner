@@ -107,4 +107,13 @@ export function formatYYYYMMDD(d: Date): string {
   const dd = String(d.getDate()).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
 }
-
+export function yesterdayMidnightLocal(): Date {
+  const t = todayMidnightLocal();
+  return new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1, 0, 0, 0, 0);
+}
+export function formatDDMMYYYY(d: Date): string {
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}

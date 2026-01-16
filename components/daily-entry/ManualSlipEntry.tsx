@@ -2,21 +2,22 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import type { ParsedSlip, Row, Cell } from "./types";
+import type { Flock } from "@/lib/utils";
 import {
   ensureAllLevels,
   deriveDaily,
   parseCell,
-  todayMidnightLocal,
+  yesterdayMidnightLocal,
   formatYYYYMMDD,
 } from "./utils";
 import { useFlocks } from "./useFlocks";
 
 import { db } from "@/lib/firebase";
-import { doc, setDoc, serverTimestamp, Timestamp } from "firebase/firestore";
+import { doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 
 function makeEmptySlip(): ParsedSlip {
   return {
-    coop: "T3",
+    coop: "-",
     date: "-", // UI’da gösterilmiyor, timestamp otomatik
     rows: ensureAllLevels([]),
     back: { dirty: "-", broken: "-" },
@@ -36,11 +37,19 @@ export default function ManualSlipEntry() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
 
-  // Seçilen tarih (başlangıçta bugün, değiştirilebilir)
-  const [selectedDate, setSelectedDate] = useState<Date>(() => todayMidnightLocal());
+  // Seçilen tarih (başlangıçta dün, değiştirilebilir)
+  const [selectedDate, setSelectedDate] = useState<Date>(() => yesterdayMidnightLocal());
   const selectedDateYmd = useMemo(() => formatYYYYMMDD(selectedDate), [selectedDate]);
 
   const derived = useMemo(() => deriveDaily(slip), [slip]);
+  const coopOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of flocks) {
+      const v = String((f as Flock).coopId ?? "").trim().toUpperCase();
+      if (v) set.add(v);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [flocks]);
 
   // Firestore draft - kaydedilecek veri önizlemesi
   const firestoreDraft = useMemo(() => {
@@ -75,7 +84,7 @@ export default function ManualSlipEntry() {
     if (flocksLoading) return;
     if (slip.coop === "-") return;
 
-    const coopFlocks = flocks.filter((f: any) => {
+    const coopFlocks = flocks.filter((f) => {
       const sameCoop =
         String(f?.coopId || "").toUpperCase() === slip.coop;
       const isLane1 = Number(f?.lane) === 1;
@@ -87,9 +96,7 @@ export default function ManualSlipEntry() {
       return;
     }
 
-    const stillValid = coopFlocks.some(
-      (f: any) => f.id === selectedFlockId
-    );
+    const stillValid = coopFlocks.some((f) => f.id === selectedFlockId);
 
     if (!stillValid) {
       setSelectedFlockId(coopFlocks[0].id);
@@ -125,6 +132,10 @@ export default function ManualSlipEntry() {
       setSaveErr("Kümes boş olamaz.");
       return;
     }
+    if (coopOptions.length > 0 && !coopOptions.includes(String(coopId).toUpperCase())) {
+      setSaveErr("Kümes seçimi geçersiz.");
+      return;
+    }
     if (!selectedFlockId) {
       setSaveErr("Bu kümes için aktif (lane=1) flock bulunamadı.");
       return;
@@ -153,7 +164,24 @@ export default function ManualSlipEntry() {
         createdBy: "manual_entry",
       };
 
-      await setDoc(doc(db, "daily_logs", docId), payload, { merge: true });
+      const solidsByLevel: Record<string, number> = {};
+      for (const r of slip.rows) {
+        solidsByLevel[String(r.level)] = r.solid === "-" ? 0 : r.solid;
+      }
+
+      const solidsPayload = {
+        coopId,
+        flockId: selectedFlockId,
+        date: dateTs,
+        solidsByLevel,
+        createdAt,
+        createdBy: "manual_entry",
+      };
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, "daily_logs", docId), payload, { merge: true });
+      batch.set(doc(db, "daily_log_solids", docId), solidsPayload, { merge: true });
+      await batch.commit();
 
       setSaveMsg("Kaydedildi ✅");
       resetFormKeepCoopAndFlock();
@@ -208,17 +236,30 @@ export default function ManualSlipEntry() {
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block">
             <div className="text-xs font-medium text-slate-600">Kümes</div>
-            <input
+            <select
               value={slip.coop === "-" ? "" : slip.coop}
-              onChange={(e) =>
-                setHeader(
-                  "coop",
-                  (e.target.value.trim().toUpperCase() || "-") as any
-                )
-              }
+              onChange={(e) => {
+                const v = e.target.value.trim().toUpperCase();
+                setSlip((prev) => ({ ...prev, coop: v ? v : "-" }));
+              }}
+              disabled={flocksLoading || coopOptions.length === 0}
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base"
-              placeholder="T3"
-            />
+            >
+              {flocksLoading ? (
+                <option value="">Yükleniyor...</option>
+              ) : coopOptions.length === 0 ? (
+                <option value="">Kümes bulunamadı</option>
+              ) : (
+                <>
+                  <option value="">Kümes seçin...</option>
+                  {coopOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
           </label>
 
           <label className="block">
@@ -254,13 +295,13 @@ export default function ManualSlipEntry() {
                 <option value="">Önce kümes gir</option>
               ) : (
                 flocks
-                  .filter((f: any) => {
+                  .filter((f) => {
                     const sameCoop =
                       String(f?.coopId || "").toUpperCase() === slip.coop;
                     const isLane1 = Number(f?.lane) === 1;
                     return sameCoop && isLane1;
                   })
-                  .map((f: any) => (
+                  .map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.name} — {String(f.id).slice(0, 6)}…
                     </option>
@@ -279,7 +320,6 @@ export default function ManualSlipEntry() {
                 setHeader("bottomRight", (e.target.value.trim() || "-") as any)
               }
               className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-3 text-base"
-              placeholder="56,6"
             />
           </label>
 
