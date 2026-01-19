@@ -248,3 +248,6 @@ export function ProductionTableRow({
     </>
   );
 }
+
+// Memo export (Turbopack/runtime uyumluluğu için ayrı isim)
+export const ProductionTableRowMemo = React.memo(ProductionTableRow);

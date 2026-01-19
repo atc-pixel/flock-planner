@@ -24,6 +24,23 @@ export function ensureAllLevels(rows: Row[]): Row[] {
   return out;
 }
 
+export function solidsCumToDeltaByLevel(cumByLevel: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  const get = (lvl: number) => {
+    const v = cumByLevel[String(lvl)];
+    return typeof v === "number" && Number.isFinite(v) ? v : 0;
+  };
+
+  for (let lvl = 1; lvl <= 7; lvl++) {
+    if (lvl === 7) {
+      out["7"] = Math.max(0, get(7));
+    } else {
+      out[String(lvl)] = Math.max(0, get(lvl) - get(lvl + 1));
+    }
+  }
+  return out;
+}
+
 
 export function parseCell(v: string): Cell {
   const t = v.trim();

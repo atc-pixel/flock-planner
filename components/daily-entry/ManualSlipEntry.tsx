@@ -9,6 +9,7 @@ import {
   parseCell,
   yesterdayMidnightLocal,
   formatYYYYMMDD,
+  solidsCumToDeltaByLevel,
 } from "./utils";
 import { useFlocks } from "./useFlocks";
 
@@ -70,6 +71,26 @@ export default function ManualSlipEntry() {
       createdBy: "manual_entry",
     };
   }, [selectedFlockId, slip.coop, selectedDate, derived, mortality]);
+
+  const solidsDraft = useMemo(() => {
+    if (!selectedFlockId || slip.coop === "-") return null;
+
+    const solidsCumByLevel: Record<string, number> = {};
+    for (const r of slip.rows) {
+      solidsCumByLevel[String(r.level)] = r.solid === "-" ? 0 : r.solid;
+    }
+    const solidsByLevel = solidsCumToDeltaByLevel(solidsCumByLevel);
+
+    const datePreview = formatYYYYMMDD(selectedDate);
+
+    return {
+      coopId: slip.coop === "-" ? null : slip.coop,
+      flockId: selectedFlockId,
+      date: datePreview,
+      solidsByLevel,
+      createdBy: "manual_entry",
+    };
+  }, [selectedFlockId, slip.coop, slip.rows, selectedDate]);
 
   function resetFormKeepCoopAndFlock() {
     setSlip((prev) => ({
@@ -164,10 +185,11 @@ export default function ManualSlipEntry() {
         createdBy: "manual_entry",
       };
 
-      const solidsByLevel: Record<string, number> = {};
+      const solidsCumByLevel: Record<string, number> = {};
       for (const r of slip.rows) {
-        solidsByLevel[String(r.level)] = r.solid === "-" ? 0 : r.solid;
+        solidsCumByLevel[String(r.level)] = r.solid === "-" ? 0 : r.solid;
       }
+      const solidsByLevel = solidsCumToDeltaByLevel(solidsCumByLevel);
 
       const solidsPayload = {
         coopId,
@@ -445,16 +467,34 @@ export default function ManualSlipEntry() {
 
       {/* Firestore Draft */}
       {firestoreDraft && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-4">
-            <h3 className="text-base font-semibold text-slate-900">Firestore Draft (Daily Log)</h3>
-            <p className="mt-1 text-xs text-slate-600">
-              Bu veri Firestore'a kaydedilecek.
-            </p>
-          </div>
-          <pre className="max-h-[400px] overflow-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100">
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-4">
+              <h3 className="text-base font-semibold text-slate-900">Firestore Draft (Daily Log)</h3>
+              <p className="mt-1 text-xs text-slate-600">
+                Bu veri Firestore'a kaydedilecek.
+              </p>
+            </div>
+            <pre className="max-h-[400px] overflow-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100">
 {JSON.stringify(firestoreDraft, null, 2)}
-          </pre>
+            </pre>
+          </div>
+
+          {solidsDraft && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="mb-4">
+                <h3 className="text-base font-semibold text-slate-900">
+                  Firestore Draft (Daily Log Solids)
+                </h3>
+                <p className="mt-1 text-xs text-slate-600">
+                  Bu veri `daily_log_solids` koleksiyonuna kaydedilecek.
+                </p>
+              </div>
+              <pre className="max-h-[400px] overflow-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100">
+{JSON.stringify(solidsDraft, null, 2)}
+              </pre>
+            </div>
+          )}
         </section>
       )}
     </div>

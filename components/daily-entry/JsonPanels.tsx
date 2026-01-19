@@ -7,6 +7,7 @@ import type { Flock } from "@/lib/utils";
 type JsonPanelsProps = {
   slip: ParsedSlip;
   draft: FirestoreDraft;
+  solidsDraft?: unknown;
   onSave?: () => void;
   saving?: boolean;
   saveMsg?: string | null;
@@ -21,6 +22,7 @@ type JsonPanelsProps = {
 export default function JsonPanels({
   slip,
   draft,
+  solidsDraft,
   onSave,
   saving = false,
   saveMsg,
@@ -91,6 +93,22 @@ export default function JsonPanels({
         <pre className="max-h-[240px] overflow-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100 mb-4">
 {JSON.stringify(draft, null, 2)}
         </pre>
+
+        {solidsDraft !== undefined && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm mb-4">
+            <div className="mb-3">
+              <h4 className="text-sm font-semibold text-slate-900">
+                Firestore Draft (Daily Log Solids)
+              </h4>
+              <p className="mt-1 text-xs text-slate-600">
+                `daily_log_solids` koleksiyonuna yazılacak payload önizlemesi.
+              </p>
+            </div>
+            <pre className="max-h-[240px] overflow-auto rounded-2xl bg-slate-900 p-4 text-xs text-slate-100">
+{JSON.stringify(solidsDraft, null, 2)}
+            </pre>
+          </div>
+        )}
 
         {/* Kaydet butonu */}
         {onSave && (

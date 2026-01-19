@@ -126,6 +126,24 @@ export default function DailyEntryLLM() {
     };
   }, [slip, derived, selectedFlockId, mortality]);
 
+  const solidsDraft = useMemo(() => {
+    if (!slip || !derived) return null;
+    if (!selectedFlockId) return null;
+
+    const solidsByLevel: Record<string, number> = {};
+    for (const r of slip.rows) {
+      solidsByLevel[String(r.level)] = r.solid === "-" ? 0 : r.solid;
+    }
+
+    return {
+      coopId: slip.coop === "-" ? null : slip.coop,
+      flockId: selectedFlockId,
+      date: slip.date,
+      solidsByLevel,
+      createdBy: "llm_entry",
+    };
+  }, [slip, derived, selectedFlockId]);
+
   async function saveToFirestore() {
     if (!slip || !derived || !draft) return;
 
@@ -253,6 +271,7 @@ export default function DailyEntryLLM() {
           <JsonPanels 
             slip={slip} 
             draft={draft}
+            solidsDraft={solidsDraft}
             onSave={saveToFirestore}
             saving={saving}
             saveMsg={saveMsg}

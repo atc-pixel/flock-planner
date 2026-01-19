@@ -11,9 +11,10 @@ import { db } from '@/lib/firebase';
 
 import { ProductionToolbar } from './ProductionToolbar';
 import { ProductionTableHeader } from './ProductionTableHeader';
-import { ProductionTableRow } from './ProductionTableRow';
+import { ProductionTableRowMemo } from './ProductionTableRow';
 import { ProductionCharts } from './ProductionCharts';
 import { ProductionWeeklyTable } from './ProductionWeeklyTable';
+import { ProductionLevels } from './ProductionLevels';
 
 import { TableRowData, WeeklyData } from './types';
 
@@ -37,7 +38,7 @@ export function ProductionTable({ flock }: ProductionTableProps) {
     return map;
   }, [allLogs]);
   
-  const [viewMode, setViewMode] = useState<'table' | 'chart' | 'weekly'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'chart' | 'weekly' | 'levels'>('table');
 
   const [localInitialCount, setLocalInitialCount] = useState(flock.initialCount);
   const hasScrolledRef = useRef(false);
@@ -273,30 +274,35 @@ export function ProductionTable({ flock }: ProductionTableProps) {
   // Handlers
   const handleInitialCountChange = (value: string) => { setLocalInitialCount(Number(value)); };
   
-  const handleCellChange = (index: number, field: keyof TableRowData, value: string) => {
-    const newRows = [...rows];
-    let row = { ...newRows[index], isDirty: true };
-    if (field === 'notes') { row.notes = value; } else {
+  const handleCellChange = useCallback((index: number, field: keyof TableRowData, value: string) => {
+    setRows((prevRows) => {
+      const newRows = [...prevRows];
+      let row = { ...newRows[index], isDirty: true };
+      if (field === 'notes') {
+        row.notes = value;
+      } else {
         const numVal = value === '' ? 0 : Number(value);
         // @ts-ignore
         row[field] = numVal;
-    }
-    // Yumurta toplamı güncelle
-    if (field === 'goodCount' || field === 'brokenEggCount' || field === 'dirtyEggCount') {
+      }
+
+      // Yumurta toplamı güncelle
+      if (field === 'goodCount' || field === 'brokenEggCount' || field === 'dirtyEggCount') {
         row.eggCount = row.goodCount + row.brokenEggCount + row.dirtyEggCount;
-    }
-    
-    // Değerler değişti, türetilmiş verileri tekrar hesapla
-    const current = row.currentBirds; // Current birds değişmez (o günün ölüsü dışında)
-    const totalEggs = row.eggCount;
-    
-    row.yield = current > 0 ? (totalEggs / current) * 100 : 0;
-    row.brokenRate = totalEggs > 0 ? (row.brokenEggCount / totalEggs) * 100 : 0;
-    row.dirtyRate = totalEggs > 0 ? (row.dirtyEggCount / totalEggs) * 100 : 0;
-    
-    newRows[index] = row;
-    setRows(newRows);
-  };
+      }
+
+      // Değerler değişti, türetilmiş verileri tekrar hesapla
+      const current = row.currentBirds; // Current birds değişmez (o günün ölüsü dışında)
+      const totalEggs = row.eggCount;
+
+      row.yield = current > 0 ? (totalEggs / current) * 100 : 0;
+      row.brokenRate = totalEggs > 0 ? (row.brokenEggCount / totalEggs) * 100 : 0;
+      row.dirtyRate = totalEggs > 0 ? (row.dirtyEggCount / totalEggs) * 100 : 0;
+
+      newRows[index] = row;
+      return newRows;
+    });
+  }, []);
 
   const handleSave = async () => {
     setSaving(true);
@@ -362,8 +368,8 @@ export function ProductionTable({ flock }: ProductionTableProps) {
                 <ProductionTableHeader />
                 <tbody className="divide-y divide-slate-100">
                     {rows.map((row, idx) => (
-                    <ProductionTableRow 
-                        key={idx} 
+                    <ProductionTableRowMemo 
+                        key={format(row.date, 'yyyy-MM-dd')} 
                         index={idx} 
                         row={row} 
                         isFirstRow={idx === 0} 
@@ -381,6 +387,10 @@ export function ProductionTable({ flock }: ProductionTableProps) {
 
         {viewMode === 'chart' && (
             <ProductionCharts weeklyData={weeklyData} />
+        )}
+
+        {viewMode === 'levels' && (
+            <ProductionLevels flock={flock} />
         )}
 
       </div>

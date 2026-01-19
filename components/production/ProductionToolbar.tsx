@@ -1,15 +1,15 @@
 'use client';
 
 import React from 'react';
-import { Save, Table, BarChart3, LayoutList } from 'lucide-react';
+import { Save, Table, BarChart3, LayoutList, Layers } from 'lucide-react';
 import { TableRowData } from './types';
 
 interface ProductionToolbarProps {
   onSave: () => void;
   rows: TableRowData[];
   saving: boolean;
-  viewMode: 'table' | 'chart' | 'weekly';
-  setViewMode: (mode: 'table' | 'chart' | 'weekly') => void;
+  viewMode: 'table' | 'chart' | 'weekly' | 'levels';
+  setViewMode: (mode: 'table' | 'chart' | 'weekly' | 'levels') => void;
 
   // Başlangıç sayısı (genel kullanımın var)
   initialCount: number;
@@ -132,6 +132,19 @@ export function ProductionToolbar({
           >
             <BarChart3 size={16} />
             <span className="hidden sm:inline">Grafik</span>
+          </button>
+
+          <button
+            onClick={() => setViewMode('levels')}
+            className={`p-1.5 rounded-md transition-all flex items-center gap-2 text-xs font-bold ${
+              viewMode === 'levels'
+                ? 'bg-white text-slate-800 shadow-sm ring-1 ring-slate-200'
+                : 'text-slate-400 hover:text-slate-600'
+            }`}
+            title="Katlar"
+          >
+            <Layers size={16} />
+            <span className="hidden sm:inline">Katlar</span>
           </button>
         </div>
 
