@@ -182,30 +182,42 @@ export function FeedTable() {
     return map;
   }, [getActiveFlockForCoop, allFlocks]);
 
+  // Sürü bazında günlük ölü haritası: flockId -> (yyyy-MM-dd -> mortality)
+  // Verim Kartı (ProductionTable) ile aynı mantık: aynı sürü + aynı gün için
+  // birden fazla daily_logs kaydı varsa SADECE BİRİ sayılır (sıralamada sonuncusu).
+  // Aksi halde mükerrer kayıtlarda ölü iki kez düşülür ve mevcut az çıkar.
+  const mortalityByFlockAndDate = useMemo<Record<string, Map<string, number>>>(() => {
+    const map: Record<string, Map<string, number>> = {};
+    for (const log of dailyLogs) {
+      if (!log?.flockId || !log?.date) continue;
+      if (!map[log.flockId]) map[log.flockId] = new Map();
+      map[log.flockId].set(format(startOfDay(log.date), 'yyyy-MM-dd'), log.mortality || 0);
+    }
+    return map;
+  }, [dailyLogs]);
+
   // Kümes başına hayvan sayısı hesaplama (tarih bazlı)
   const getBirdsCountForDate = useCallback((coopId: string, date: Date): number => {
     // Aktif sürüyü bul (transfer mantığı ile)
     const activeFlock = getActiveFlockForCoop(coopId, date);
-    
+
     if (!activeFlock) return 0;
 
-    // Daily logs'tan o tarihteki mevcut hayvan sayısını hesapla
-    const flockLogs = dailyLogs
-      .filter(log => log.flockId === activeFlock.id)
-      .sort((a, b) => a.date.getTime() - b.date.getTime());
-
+    const flockMortality = mortalityByFlockAndDate[activeFlock.id];
     let runningCount = activeFlock.initialCount || 0;
-    const targetDate = startOfDay(date);
+    if (!flockMortality) return runningCount;
 
-    for (const log of flockLogs) {
-      const logDate = startOfDay(log.date);
-      if (logDate > targetDate) break;
-      runningCount -= (log.mortality || 0);
-      runningCount = Math.max(0, runningCount);
-    }
+    // Verim Kartı ile aynı: yalnızca çıkım tarihi..hedef tarih arası günler sayılır
+    const hatchKey = format(startOfDay(activeFlock.hatchDate), 'yyyy-MM-dd');
+    const targetKey = format(startOfDay(date), 'yyyy-MM-dd');
 
-    return runningCount;
-  }, [getActiveFlockForCoop, dailyLogs]);
+    flockMortality.forEach((mortality, dateKey) => {
+      if (dateKey < hatchKey || dateKey > targetKey) return;
+      runningCount -= mortality;
+    });
+
+    return Math.max(0, runningCount);
+  }, [getActiveFlockForCoop, mortalityByFlockAndDate]);
 
   // Ortalama tüketim hesaplama
   const calculateAvgConsumption = useCallback((
