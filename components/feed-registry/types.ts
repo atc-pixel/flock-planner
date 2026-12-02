@@ -1,21 +1,24 @@
+import type { DayPhase, FeedField } from './feedModel';
+
+/** Stored shape of a feed_logs document (one per flock per day). */
 export type FeedLog = {
   id?: string;
-  coopId: string; // Yem silosunun bulunduğu kümes
-  flockId: string; // Hangi sürü için (transfer öncesi civciv kümesinde, sonrası tavuk kümesinde)
+  flockId: string; // The flock the feed belongs to
+  coopId: string; // Building the flock was in on that day (derived from the planner)
   date: Date;
-  producedFeed: number; // Yapılan yem (kg)
-  currentFeed: number | null; // Mevcut yem (kg) - null ise henüz girilmemiş
-  avgConsumption?: number; // Ortalama tüketim (gram/hayvan/gün) - otomatik hesaplanacak
+  producedFeed: number; // Produced feed (kg)
+  currentFeed: number | null; // Feed in stock (kg); null = not entered
 };
 
-export type FeedTableRowData = {
-  date: Date;
-  coopData: Record<string, {
-    logId?: string;
-    producedFeed: number;
-    currentFeed: number | null;
-    avgConsumption: number | null;
-    isDirty: boolean;
-  }>;
+/** One flock's three cells (Yapılan / Mevcut / Ortalama) on one day, ready to render. */
+export type RowCell = {
+  flockId: string;
+  phase: DayPhase;
+  transferDay: boolean;
+  coopId: string;
+  producedFeed: number | null;
+  currentFeed: number | null;
+  consumption: number | null;
+  negative: boolean;
+  dirty: FeedField[];
 };
-

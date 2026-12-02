@@ -1,505 +1,245 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
-import { 
-  eachDayOfInterval, startOfDay, addDays, format, differenceInDays, addMonths
-} from 'date-fns';
-import { Loader2 } from 'lucide-react';
-import { INITIAL_COOPS, Flock } from '@/lib/utils';
-import { collection, query, where, getDocs, doc, writeBatch, orderBy, Timestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { FeedTableRowData } from './types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { addDays, eachDayOfInterval, startOfDay } from 'date-fns';
 import { FeedToolbar } from './FeedToolbar';
-import { FeedTableHeader } from './FeedTableHeader';
+import { ColumnSummary, FeedTableHeader } from './FeedTableHeader';
 import { FeedTableRow } from './FeedTableRow';
+import { FeedChange, useFeedData } from './useFeedData';
+import {
+  birdsByDay, consumptionForColumn, ConsumptionCell, dayKey, FeedCell, FeedField, flockCoopOn,
+  isTransferDay, phaseOn, recentAverage, VIEW_FUTURE_DAYS, VIEW_PAST_DAYS,
+} from './feedModel';
+import type { RowCell } from './types';
+
+type Draft = Partial<Record<FeedField, number | null>>;
+/** Unsaved edits: flockId -> dayKey -> changed fields only */
+type Edits = Record<string, Record<string, Draft>>;
+
+const parseKey = (k: string) => {
+  const [y, m, d] = k.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
 
 export function FeedTable() {
-  const [rows, setRows] = useState<FeedTableRowData[]>([]);
-  const [allLogs, setAllLogs] = useState<any[]>([]);
-  const [allFlocks, setAllFlocks] = useState<Flock[]>([]);
-  const [dailyLogs, setDailyLogs] = useState<any[]>([]); // Hayvan sayısı için
-  const [loading, setLoading] = useState(false);
+  const [today] = useState(() => startOfDay(new Date()));
+  const [pastDays, setPastDays] = useState(VIEW_PAST_DAYS);
+  const viewStart = useMemo(() => addDays(today, -pastDays), [today, pastDays]);
+  const viewEnd = useMemo(() => addDays(today, VIEW_FUTURE_DAYS), [today]);
+  const days = useMemo(() => eachDayOfInterval({ start: viewStart, end: viewEnd }), [viewStart, viewEnd]);
+
+  const { columns, data, loading, error, reload, save } = useFeedData(viewStart, viewEnd);
+  const [edits, setEdits] = useState<Edits>({});
   const [saving, setSaving] = useState(false);
-  const [selectedCoopType, setSelectedCoopType] = useState<'hen' | 'chick'>('hen');
+  const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const hasScrolledRef = useRef(false);
-  const tableContainerRef = useRef<HTMLDivElement>(null);
-  
-  // Seçili kümes tipine göre filtrele
-  const filteredCoops = useMemo(() => {
-    return INITIAL_COOPS.filter(coop => coop.type === selectedCoopType);
-  }, [selectedCoopType]);
-
-  // Tarih aralığı: 01.11.2025'ten başlayıp bugün+1 ay
-  const startDate = useMemo(() => new Date('2025-11-01'), []);
-  const endDate = useMemo(() => addMonths(new Date(), 1), []);
-
-  // 1. VERİ ÇEKME
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      // Feed logs
-      const feedQuery = query(
-        collection(db, "feed_logs"),
-        where("date", ">=", Timestamp.fromDate(startOfDay(startDate))),
-        where("date", "<=", Timestamp.fromDate(startOfDay(endDate))),
-        orderBy("date", "asc")
-      );
-      const feedSnapshot = await getDocs(feedQuery);
-      const logs = feedSnapshot.docs.map(d => ({ 
-        id: d.id, 
-        ...d.data(), 
-        date: d.data().date.toDate() 
-      }));
-      setAllLogs(logs);
-
-      // Flocks (kümes-sürü ilişkisi için)
-      const flocksQuery = query(collection(db, "flocks"), orderBy("hatchDate", "desc"));
-      const flocksSnapshot = await getDocs(flocksQuery);
-      const flocks = flocksSnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        hatchDate: doc.data().hatchDate?.toDate(),
-        transferDate: doc.data().transferDate?.toDate(),
-        exitDate: doc.data().exitDate?.toDate(),
-        closedDate: doc.data().closedDate?.toDate(),
-        name: doc.data().name || '#??',
-        initialCount: doc.data().initialCount || 0,
-        chickCoopId: doc.data().chickCoopId || undefined
-      })) as Flock[];
-      setAllFlocks(flocks);
-
-      // Daily logs (hayvan sayısı hesaplama için)
-      const dailyQuery = query(
-        collection(db, "daily_logs"),
-        orderBy("date", "asc")
-      );
-      const dailySnapshot = await getDocs(dailyQuery);
-      const daily = dailySnapshot.docs.map(d => ({
-        id: d.id,
-        ...d.data(),
-        date: d.data().date.toDate()
-      }));
-      setDailyLogs(daily);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  // Kümes başına feed log'ları grupla (coopId ve flockId bazlı)
-  // Aynı tarihte aynı coopId'de birden fazla kayıt olabilir (farklı sürüler için)
-  // Bu yüzden flockId'ye göre de filtreleme yapacağız
-  const logsByCoopAndDate = useMemo<Record<string, Record<string, any>>>(() => {
-    const map: Record<string, Record<string, any>> = {};
-    INITIAL_COOPS.forEach(coop => {
-      map[coop.id] = {};
-    });
-    allLogs.forEach(log => {
-      if (log.coopId && map[log.coopId]) {
-        const dateKey = format(startOfDay(log.date), 'yyyy-MM-dd');
-        // Eğer aynı tarihte zaten kayıt varsa, flockId'ye göre seç
-        // (Aynı tarihte aynı coopId'de farklı sürüler olabilir)
-        const existing = map[log.coopId][dateKey];
-        if (!existing || (log.flockId && !existing.flockId)) {
-          map[log.coopId][dateKey] = log;
-        }
-      }
-    });
-    return map;
-  }, [allLogs]);
-
-  // Aktif sürüyü bul (basit mantık)
-  // Mantık:
-  // 1. Sürü ID'sine bak
-  // 2. Eğer chick fazındaysa (transfer öncesi) => chickCoopId'ye bak
-  // 3. Eğer hen fazındaysa (transfer sonrası) => coopId'ye bak
-  const getActiveFlockForCoop = useCallback((coopId: string, date: Date): Flock | null => {
-    const targetDate = startOfDay(date);
-    
-    // Tüm sürüleri kontrol et
-    for (const flock of allFlocks) {
-      const start = startOfDay(flock.hatchDate);
-      // Actual exit (closed) first, then planned exit
-      const endRaw = flock.closedDate ?? flock.exitDate;
-      const end = endRaw ? startOfDay(endRaw) : addDays(start, 1000);
-      
-      // Tarih aralığında mı?
-      if (targetDate < start || targetDate > end) continue;
-      
-      // Transfer kontrolü: Sürü chick fazında mı yoksa hen fazında mı?
-      const isChickPhase = !flock.transferDate || targetDate < startOfDay(flock.transferDate);
-      
-      if (isChickPhase) {
-        // Chick fazı: chickCoopId'ye bak
-        if (flock.chickCoopId === coopId) {
-          return flock;
-        }
-      } else {
-        // Hen fazı: coopId'ye bak
-        if (flock.coopId === coopId) {
-          return flock;
-        }
-      }
-    }
-    
-    return null;
-  }, [allFlocks]);
-
-  // Bugün için aktif sürüler (header'da gösterim için)
-  const activeFlocksByCoop = useMemo<Record<string, Flock | null>>(() => {
-    const today = new Date();
-    const map: Record<string, Flock | null> = {};
-    filteredCoops.forEach(coop => {
-      const activeFlock = getActiveFlockForCoop(coop.id, today);
-      map[coop.id] = activeFlock;
-    });
-    
-    // Debug: Tüm sürüleri ve aktif sürüleri logla
-    const todayDebug = new Date();
-    console.log('[FeedTable] Bugün:', todayDebug);
-    console.log('[FeedTable] Tüm sürüler:', allFlocks.map(f => {
-      const isChick = !f.transferDate || todayDebug < startOfDay(f.transferDate);
-      return {
-        id: f.id,
-        name: f.name,
-        coopId: f.coopId,
-        chickCoopId: f.chickCoopId,
-        transferDate: f.transferDate,
-        hatchDate: f.hatchDate,
-        exitDate: f.exitDate,
-        isChickPhase: isChick,
-        shouldBeInCoop: isChick ? (f.chickCoopId || 'UNKNOWN') : f.coopId
-      };
-    }));
-    console.log('[FeedTable] Aktif sürüler (bugün):', Object.entries(map).map(([coopId, flock]) => ({
-      coopId,
-      flock: flock ? { id: flock.id, name: flock.name } : null
-    })));
-    
-    return map;
-  }, [getActiveFlockForCoop, allFlocks]);
-
-  // Sürü bazında günlük ölü haritası: flockId -> (yyyy-MM-dd -> mortality)
-  // Verim Kartı (ProductionTable) ile aynı mantık: aynı sürü + aynı gün için
-  // birden fazla daily_logs kaydı varsa SADECE BİRİ sayılır (sıralamada sonuncusu).
-  // Aksi halde mükerrer kayıtlarda ölü iki kez düşülür ve mevcut az çıkar.
-  const mortalityByFlockAndDate = useMemo<Record<string, Map<string, number>>>(() => {
-    const map: Record<string, Map<string, number>> = {};
-    for (const log of dailyLogs) {
-      if (!log?.flockId || !log?.date) continue;
-      if (!map[log.flockId]) map[log.flockId] = new Map();
-      map[log.flockId].set(format(startOfDay(log.date), 'yyyy-MM-dd'), log.mortality || 0);
-    }
-    return map;
-  }, [dailyLogs]);
-
-  // Kümes başına hayvan sayısı hesaplama (tarih bazlı)
-  const getBirdsCountForDate = useCallback((coopId: string, date: Date): number => {
-    // Aktif sürüyü bul (transfer mantığı ile)
-    const activeFlock = getActiveFlockForCoop(coopId, date);
-
-    if (!activeFlock) return 0;
-
-    const flockMortality = mortalityByFlockAndDate[activeFlock.id];
-    let runningCount = activeFlock.initialCount || 0;
-    if (!flockMortality) return runningCount;
-
-    // Verim Kartı ile aynı: yalnızca çıkım tarihi..hedef tarih arası günler sayılır
-    const hatchKey = format(startOfDay(activeFlock.hatchDate), 'yyyy-MM-dd');
-    const targetKey = format(startOfDay(date), 'yyyy-MM-dd');
-
-    flockMortality.forEach((mortality, dateKey) => {
-      if (dateKey < hatchKey || dateKey > targetKey) return;
-      runningCount -= mortality;
-    });
-
-    return Math.max(0, runningCount);
-  }, [getActiveFlockForCoop, mortalityByFlockAndDate]);
-
-  // Ortalama tüketim hesaplama
-  const calculateAvgConsumption = useCallback((
-    coopId: string,
-    startDate: Date,
-    endDate: Date,
-    startCurrentFeed: number,
-    endCurrentFeed: number,
-    totalProduced: number,
-    days: number
-  ): number | null => {
-    if (startCurrentFeed === null || endCurrentFeed === null) return null;
-
-    if (days <= 0) return null;
-
-    // Ortadaki tarih
-    const midDate = addDays(startDate, Math.floor(days / 2));
-    const birdsCount = getBirdsCountForDate(coopId, midDate);
-
-    if (birdsCount <= 0) return null;
-
-    // Tüketim = Başlangıç mevcut + Yapılan yemler - Bitiş mevcut (kg cinsinden)
-    const consumed = startCurrentFeed + totalProduced - endCurrentFeed;
-    if (consumed < 0) return null;
-
-    // Ortalama = (Tüketim * 1000) / Gün sayısı / Hayvan sayısı
-    // Tüketim kg cinsinden, gram'a çevirmek için 1000 ile çarpıyoruz
-    // Sonuç: gram/hayvan/gün
-    const avg = (consumed * 1000) / days / birdsCount;
-    return avg;
-  }, [getBirdsCountForDate]);
-
-  // Ortalama tüketim hesaplama fonksiyonu (yeniden kullanılabilir)
-  const recalculateAvgConsumption = useCallback((rowsToRecalc: FeedTableRowData[]) => {
-    const newRows = [...rowsToRecalc];
-    
-    filteredCoops.forEach(coop => {
-      const coopId = coop.id;
-      
-      // Önce tüm ortalamaları temizle (mevcut yem silinirse ortalamalar da silinmeli)
-      newRows.forEach(row => {
-        row.coopData[coopId].avgConsumption = null;
-      });
-      
-      let lastCurrentFeedIndex = -1;
-      let lastCurrentFeed: number | null = null;
-
-      for (let j = 0; j < newRows.length; j++) {
-        const currentFeed = newRows[j].coopData[coopId].currentFeed;
-        
-        if (currentFeed !== null) {
-          if (lastCurrentFeedIndex >= 0 && lastCurrentFeed !== null) {
-            // İki mevcut yem arası hesapla
-            // İlk mevcut yem günü dahil, son mevcut yem günü dahil değil (bir sonraki aralığın başlangıcı)
-            const startDate = newRows[lastCurrentFeedIndex].date;
-            const endDate = newRows[j].date;
-            
-            // Bu aralıktaki yapılan yemlerin toplamı (ilk mevcut günü dahil, son mevcut günü dahil değil)
-            let totalProduced = 0;
-            for (let k = lastCurrentFeedIndex; k < j; k++) {
-              totalProduced += newRows[k].coopData[coopId].producedFeed || 0;
-            }
-
-            // Gün sayısı: İlk mevcut günü dahil, son mevcut günü dahil değil
-            // Örnek: 1 Kasım (index 0) ve 10 Kasım (index 9) -> 1-9 Kasım = 9 gün
-            const days = j - lastCurrentFeedIndex;
-
-            const avg = calculateAvgConsumption(
-              coopId,
-              startDate,
-              endDate,
-              lastCurrentFeed,
-              currentFeed,
-              totalProduced,
-              days
-            );
-
-            // Bu aralıktaki tüm günlere ortalama ata (ilk mevcut günü dahil, son mevcut günü dahil değil)
-            for (let k = lastCurrentFeedIndex; k < j; k++) {
-              newRows[k].coopData[coopId].avgConsumption = avg;
-            }
-          }
-          
-          lastCurrentFeedIndex = j;
-          lastCurrentFeed = currentFeed;
-        }
-      }
-      
-      // En son mevcuttan sonraki tüm ortalamaları temizle (mevcut yem yoksa ortalama da olmamalı)
-      if (lastCurrentFeedIndex >= 0) {
-        for (let k = lastCurrentFeedIndex + 1; k < newRows.length; k++) {
-          newRows[k].coopData[coopId].avgConsumption = null;
-        }
-      }
-    });
-
-    return newRows;
-  }, [calculateAvgConsumption, filteredCoops]);
-
-  // 2. GÜNLÜK SATIR OLUŞTURMA
-  useEffect(() => {
-    const days = eachDayOfInterval({ start: startDate, end: endDate });
-
-    const newRows: FeedTableRowData[] = days.map(day => {
-      const dateKey = format(day, 'yyyy-MM-dd');
-      const coopData: Record<string, any> = {};
-
-      filteredCoops.forEach(coop => {
-        // O gün için aktif sürüyü bul
-        const activeFlock = getActiveFlockForCoop(coop.id, day);
-        
-        // Yem kaydını bul (coopId ve flockId ile)
-        let log = logsByCoopAndDate[coop.id]?.[dateKey];
-        
-        // Eğer log varsa, aktif sürü ile eşleşmeli
-        if (log && activeFlock) {
-          // Aktif sürü var: flockId uyuşmalı veya log.flockId olmamalı (eski kayıt - backward compatibility)
-          if (log.flockId && log.flockId !== activeFlock.id) {
-            log = null; // Farklı sürüye ait kayıt, gösterilmemeli
-          }
-          // Eğer log.flockId yoksa, aktif sürüye ait olduğunu varsay (backward compatibility)
-        } else if (log && !activeFlock) {
-          // Aktif sürü yok ama log var: Eğer log.flockId varsa gösterilmemeli (farklı sürü)
-          // Eğer log.flockId yoksa göster (eski kayıt - backward compatibility)
-          if (log.flockId) {
-            log = null; // Aktif sürü yok ama log.flockId var, gösterilmemeli
-          }
-        }
-        
-        coopData[coop.id] = {
-          logId: log?.id,
-          flockId: activeFlock?.id || null,
-          producedFeed: log?.producedFeed || 0,
-          currentFeed: log?.currentFeed ?? null,
-          avgConsumption: log?.avgConsumption ?? null,
-          isDirty: false,
-        };
-      });
-
-      return {
-        date: day,
-        coopData,
-      };
-    });
-
-    // Ortalama tüketim hesaplama: İki mevcut yem arası
-    const recalculated = recalculateAvgConsumption(newRows);
-    setRows(recalculated);
-  }, [logsByCoopAndDate, recalculateAvgConsumption, startDate, endDate, getActiveFlockForCoop]);
-
-  // Bugüne scroll
-  useLayoutEffect(() => {
-    if (!loading && rows.length > 0 && !hasScrolledRef.current && tableContainerRef.current) {
-      const todayId = `row-${format(new Date(), 'yyyy-MM-dd')}`;
-      const todayEl = document.getElementById(todayId);
-
-      if (todayEl) {
-        const container = tableContainerRef.current;
-        const rowHeight = 40;
-        const offsetRows = 3;
-        const topPos = todayEl.offsetTop;
-        const scrollTo = Math.max(0, topPos - (rowHeight * offsetRows));
-        
-        container.scrollTo({ top: scrollTo, behavior: 'auto' });
-        hasScrolledRef.current = true;
-      }
-    }
-  }, [loading, rows]);
-
-  // Cell change handler
-  const handleCellChange = (dateKey: string, coopId: string, field: 'producedFeed' | 'currentFeed', value: string) => {
-    const newRows = [...rows];
-    const rowIndex = newRows.findIndex(r => format(r.date, 'yyyy-MM-dd') === dateKey);
-    if (rowIndex === -1) return;
-
-    const row = newRows[rowIndex];
-    const numVal = value === '' ? (field === 'currentFeed' ? null : 0) : Number(value);
-    
-    row.coopData[coopId] = {
-      ...row.coopData[coopId],
-      [field]: numVal,
-      isDirty: true,
-    };
-
-    // Mevcut yem veya yapılan yem değiştiyse ortalama tüketimi yeniden hesapla
-    // (Yapılan yem değiştiğinde de hesaplama güncellenmeli çünkü toplam yapılan yem değişir)
-    const recalculated = recalculateAvgConsumption(newRows);
-    setRows(recalculated);
-  };
-
-  // Save handler
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const batch = writeBatch(db);
-      
-      const changes: Array<{ row: FeedTableRowData; coopId: string }> = [];
-      rows.forEach(row => {
-        filteredCoops.forEach(coop => {
-          if (row.coopData[coop.id]?.isDirty) {
-            changes.push({ row, coopId: coop.id });
-          }
+  // Saved values with unsaved edits on top, per flock
+  const effective = useMemo(() => {
+    const out = new Map<string, Map<string, FeedCell>>();
+    for (const { flock } of columns) {
+      const saved = data.get(flock.id)?.cells ?? new Map<string, FeedCell>();
+      const m = new Map(saved);
+      for (const [k, draft] of Object.entries(edits[flock.id] ?? {})) {
+        const base = saved.get(k) ?? { producedFeed: 0, currentFeed: null, dirty: [] };
+        m.set(k, {
+          ...base,
+          producedFeed: draft.producedFeed !== undefined ? draft.producedFeed ?? 0 : base.producedFeed,
+          currentFeed: draft.currentFeed !== undefined ? draft.currentFeed : base.currentFeed,
+          dirty: Object.keys(draft) as FeedField[],
         });
-      });
+      }
+      out.set(flock.id, m);
+    }
+    return out;
+  }, [columns, data, edits]);
 
-      changes.forEach(({ row, coopId }) => {
-        const data = row.coopData[coopId];
-        const activeFlock = getActiveFlockForCoop(coopId, row.date);
-        
-        if (!activeFlock) {
-          console.warn(`Aktif sürü bulunamadı: ${coopId} - ${format(row.date, 'yyyy-MM-dd')}`);
-          return;
-        }
-        
-        const docData = {
-          coopId,
-          flockId: activeFlock.id,
-          date: Timestamp.fromDate(startOfDay(row.date)),
-          producedFeed: data.producedFeed || 0,
-          currentFeed: data.currentFeed,
+  const perColumn = useMemo(
+    () =>
+      columns.map((col) => {
+        const d = data.get(col.flock.id);
+        const cells = effective.get(col.flock.id) ?? new Map<string, FeedCell>();
+        const birds = birdsByDay(col.flock, d?.mortalityBeforeView ?? 0, d?.mortalityByDay ?? new Map(), days);
+        const cons = consumptionForColumn(col, days, cells, birds);
+        return { col, cells, birds, cons };
+      }),
+    [columns, data, effective, days]
+  );
+
+  const summaries: ColumnSummary[] = useMemo(
+    () =>
+      perColumn.map(({ col, birds, cons }) => {
+        const f = col.flock;
+        const refDay = col.lastDay && col.lastDay < today ? col.lastDay : today;
+        const t = f.transferDate;
+        return {
+          col,
+          birds: birds.get(dayKey(refDay)) ?? null,
+          avg7: recentAverage(cons, days),
+          transfer:
+            t && f.chickCoopId && startOfDay(t) >= viewStart && startOfDay(t) <= viewEnd
+              ? { from: f.chickCoopId, to: f.coopId, date: t }
+              : undefined,
         };
+      }),
+    [perColumn, days, today, viewStart, viewEnd]
+  );
 
-        if (data.logId) {
-          const ref = doc(db, "feed_logs", data.logId);
-          batch.update(ref, docData);
-        } else {
-          const ref = doc(collection(db, "feed_logs"));
-          batch.set(ref, docData);
-        }
-      });
+  const rows = useMemo(
+    () =>
+      days.map((day) => {
+        const k = dayKey(day);
+        const cells: RowCell[] = perColumn.map(({ col, cells, cons }) => {
+          const phase = phaseOn(col, day);
+          const cell = cells.get(k);
+          const c: ConsumptionCell | undefined = cons.get(k);
+          return {
+            flockId: col.flock.id,
+            phase,
+            transferDay: phase !== 'none' && isTransferDay(col.flock, day),
+            coopId: flockCoopOn(col.flock, day),
+            producedFeed: cell && cell.producedFeed !== 0 ? cell.producedFeed : null,
+            currentFeed: cell?.currentFeed ?? null,
+            consumption: c?.value ?? null,
+            negative: !!c?.negative,
+            dirty: cell?.dirty ?? [],
+          };
+        });
+        const signature = cells
+          .map((c) => `${c.flockId}:${c.phase}:${c.producedFeed}:${c.currentFeed}:${c.consumption}:${c.negative}:${c.dirty.join(',')}`)
+          .join('|');
+        return { day, key: k, cells, signature };
+      }),
+    [days, perColumn]
+  );
 
-      await batch.commit();
-      hasScrolledRef.current = false;
-      await fetchData();
-      alert("Kaydedildi.");
-    } catch (error) {
-      console.error("Hata:", error);
-      alert("Hata oluştu.");
+  const dirtyCount = useMemo(
+    () => Object.values(edits).reduce((n, byDay) => n + Object.keys(byDay).length, 0),
+    [edits]
+  );
+
+  const daysRef = useRef(days);
+  daysRef.current = days;
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
+  const onCellChange = useCallback((flockId: string, rowIndex: number, field: FeedField, raw: string) => {
+    const k = dayKey(daysRef.current[rowIndex]);
+    const trimmed = raw.trim();
+    const value = trimmed === '' ? null : Number(trimmed);
+    if (value !== null && !Number.isFinite(value)) return;
+    const saved = dataRef.current.get(flockId)?.cells.get(k);
+    const savedValue = field === 'producedFeed' ? saved?.producedFeed ?? 0 : saved?.currentFeed ?? null;
+    const same = field === 'producedFeed' ? (value ?? 0) === savedValue : value === savedValue;
+
+    setEdits((prev) => {
+      const byDay = { ...(prev[flockId] ?? {}) };
+      const draft: Draft = { ...(byDay[k] ?? {}) };
+      if (same) delete draft[field];
+      else draft[field] = value;
+      if (Object.keys(draft).length) byDay[k] = draft;
+      else delete byDay[k];
+      const next = { ...prev };
+      if (Object.keys(byDay).length) next[flockId] = byDay;
+      else delete next[flockId];
+      return next;
+    });
+  }, []);
+
+  // Warn before leaving with unsaved edits
+  useEffect(() => {
+    if (dirtyCount === 0) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [dirtyCount]);
+
+  // Bring today into view once the first load is done
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (loading || scrolled.current || columns.length === 0) return;
+    scrolled.current = true;
+    const row = document.getElementById(`feed-row-${dayKey(today)}`);
+    const box = scrollRef.current;
+    if (row && box) box.scrollTop = Math.max(0, row.offsetTop - box.clientHeight * 0.6);
+  }, [loading, columns.length, today]);
+
+  const handleSave = async () => {
+    const changes: FeedChange[] = [];
+    for (const [flockId, byDay] of Object.entries(edits)) {
+      const flock = columns.find((c) => c.flock.id === flockId)?.flock;
+      if (!flock) continue;
+      for (const [k, draft] of Object.entries(byDay)) {
+        const values: Draft = { ...draft };
+        if ('producedFeed' in values) values.producedFeed = values.producedFeed ?? 0;
+        changes.push({ flock, day: parseKey(k), values });
+      }
+    }
+    if (changes.length === 0) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      await save(changes);
+      setEdits({});
+      await reload();
+      setMessage({ type: 'ok', text: `${changes.length} gün kaydedildi ✅` });
+      setTimeout(() => setMessage(null), 3000);
+    } catch (e: unknown) {
+      setMessage({ type: 'err', text: `Kaydedilemedi: ${String((e as Error)?.message ?? e)}` });
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center h-64">
-        <Loader2 className="animate-spin mb-3 text-emerald-500" size={32} />
-        <span className="text-xs font-medium">Veriler yükleniyor...</span>
-      </div>
-    );
-  }
+  const discard = () => {
+    if (confirm(`${dirtyCount} günlük kaydedilmemiş değişiklik silinecek. Emin misiniz?`)) setEdits({});
+  };
 
   return (
-    <div className="bg-white rounded-xl shadow border border-slate-200 overflow-hidden flex flex-col h-full max-h-[80vh]">
-      <FeedToolbar 
-        onSave={handleSave} 
+    <div className="flex flex-col h-[calc(100vh-140px)] bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <FeedToolbar
+        onSave={handleSave}
+        onDiscard={discard}
+        onLoadOlder={() => setPastDays((p) => p + VIEW_PAST_DAYS)}
         saving={saving}
-        selectedCoopType={selectedCoopType}
-        onCoopTypeChange={setSelectedCoopType}
+        loading={loading}
+        dirtyCount={dirtyCount}
+        pastDays={pastDays}
+        message={message}
       />
-
-      {/* Table */}
-      <div ref={tableContainerRef} className="overflow-auto grow scroll-smooth relative bg-slate-50">
-        <table className="text-xs text-left border-collapse border-spacing-0 bg-white table-fixed">
-          <FeedTableHeader activeFlocksByCoop={activeFlocksByCoop} coops={filteredCoops} />
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((row, idx) => (
-              <FeedTableRow
-                key={`row-${format(row.date, 'yyyy-MM-dd')}`}
-                index={idx}
-                row={row}
-                onCellChange={handleCellChange}
-                coops={filteredCoops}
-              />
-            ))}
-          </tbody>
-        </table>
+      {error && <div className="m-2 rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-800">Yüklenemedi: {error}</div>}
+      <div ref={scrollRef} className="relative flex-1 overflow-auto">
+        {loading && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-white/60 text-sm font-semibold text-slate-500">
+            Yükleniyor...
+          </div>
+        )}
+        {!loading && columns.length === 0 && !error && (
+          <div className="p-6 text-sm text-slate-500">Bu tarih aralığında aktif sürü yok.</div>
+        )}
+        {columns.length > 0 && (
+          <table className="border-collapse text-left text-xs w-max">
+            <FeedTableHeader columns={summaries} />
+            <tbody>
+              {rows.map((r, i) => (
+                <FeedTableRow
+                  key={r.key}
+                  rowIndex={i}
+                  date={r.day}
+                  isToday={r.key === dayKey(today)}
+                  isFuture={r.day > today}
+                  cells={r.cells}
+                  signature={r.signature}
+                  onCellChange={onCellChange}
+                />
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );
 }
-
