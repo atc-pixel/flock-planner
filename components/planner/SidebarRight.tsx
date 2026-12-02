@@ -68,7 +68,7 @@ export function SidebarRight({ selectedFlock, onUpdateFlock }: SidebarRightProps
     if (selectedFlock?.isMolting) {
         return { start: 112, end: 130 };
     }
-    return { start: 70, end: 90 };
+    return { start: 70, end: 105 };
   };
 
   const exitRange = getExitWeekRange();
