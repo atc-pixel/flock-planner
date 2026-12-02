@@ -5,7 +5,7 @@ import {
   eachDayOfInterval, isSameDay, startOfDay, addDays, format, differenceInWeeks 
 } from 'date-fns';
 import { Loader2 } from 'lucide-react';
-import { Flock } from '@/lib/utils';
+import { Flock, flockRecordsEnd } from '@/lib/utils';
 import { collection, query, where, getDocs, doc, writeBatch, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { DAILY_LOGS, dayKey, resolveDailyLogIds } from '@/lib/dailyLogs';
@@ -93,7 +93,8 @@ export function ProductionTable({ flock }: ProductionTableProps) {
   // 2. GÜNLÜK SATIR OLUŞTURMA (GÜNCELLENDİ: Önce ölü düşülür)
   useEffect(() => {
     const startDate = startOfDay(flock.hatchDate);
-    const endDate = addDays(new Date(), 30); 
+    // Closed flock: records end at the actual exit date
+    const endDate = flockRecordsEnd(flock) ?? addDays(new Date(), 30);
     const days = eachDayOfInterval({ start: startDate, end: endDate });
 
     let runningPopulation = localInitialCount || 0;
@@ -123,7 +124,9 @@ export function ProductionTable({ flock }: ProductionTableProps) {
       const ageInWeeks = differenceInWeeks(day, flock.hatchDate) + 1;
 
       let specialEvent = null;
-      if (flock.transferDate && isSameDay(day, flock.transferDate)) {
+      if (flock.closedDate && isSameDay(day, flock.closedDate)) {
+          specialEvent = { title: 'SÜRÜ ÇIKIŞI', color: 'blue' };
+      } else if (flock.transferDate && isSameDay(day, flock.transferDate)) {
           specialEvent = { title: 'KÜMES TRANSFERİ', color: 'blue' };
       } else if (flock.moltDate && isSameDay(day, flock.moltDate)) {
           specialEvent = { title: 'MOLTING BAŞLANGIÇ', color: 'emerald' };

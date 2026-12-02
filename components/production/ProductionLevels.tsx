@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Flock } from '@/lib/utils';
+import { Flock, flockRecordsEnd } from '@/lib/utils';
 import { db } from '@/lib/firebase';
 import { Timestamp, collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { addDays, eachDayOfInterval, format, isToday, startOfDay } from 'date-fns';
@@ -111,7 +111,7 @@ export function ProductionLevels({ flock }: { flock: Flock }) {
 
   const rows = useMemo<LevelsRowData[]>(() => {
     const start = startOfDay(flock.hatchDate);
-    const end = addDays(new Date(), 30);
+    const end = flockRecordsEnd(flock) ?? addDays(new Date(), 30);
     const days = eachDayOfInterval({ start, end });
 
     return days.map((day) => {

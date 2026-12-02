@@ -66,6 +66,7 @@ export default function FlockPlanner() {
           moltDate: data.moltDate?.toDate(),
           transferDate: data.transferDate?.toDate(),
           exitDate: data.exitDate?.toDate(),
+          closedDate: data.closedDate?.toDate(),
           name: data.name || '',
           initialCount: data.initialCount || 0,
           chickCoopId: data.chickCoopId || undefined
@@ -186,6 +187,7 @@ export default function FlockPlanner() {
       hatchDate: updatedFlock.hatchDate,
       transferDate: updatedFlock.transferDate || null,
       exitDate: updatedFlock.exitDate || null,
+      closedDate: updatedFlock.closedDate || null,
       moltDate: updatedFlock.moltDate || null,
     };
     

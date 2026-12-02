@@ -29,6 +29,7 @@ export function useFlocks() {
             hatchDate: data.hatchDate?.toDate?.() ?? data.hatchDate,
             transferDate: data.transferDate?.toDate?.() ?? data.transferDate,
             exitDate: data.exitDate?.toDate?.() ?? data.exitDate,
+            closedDate: data.closedDate?.toDate?.() ?? undefined,
             name: data.name || "#??",
             initialCount: data.initialCount || 0,
             chickCoopId: data.chickCoopId || undefined,

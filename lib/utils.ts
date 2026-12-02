@@ -15,7 +15,8 @@ export type Flock = {
   lane: 0 | 1; 
   moltDate?: Date;
   transferDate?: Date;
-  exitDate?: Date;
+  exitDate?: Date; // planned exit (planner)
+  closedDate?: Date; // actual exit: flock closed, records end here
 };
 
 // --- SABİTLER ---
@@ -37,8 +38,10 @@ export const RULES = {
   transferRangeStart: 13, 
   transferRangeDuration: 5, 
   peakMaxWeek: 24,
-  stdExitWeek: 90,       
-  moltingExitWeek: 125,  
+  // Default planned exit, independent of molting
+  defaultExitWeek: 125,
+  exitWeekMin: 70,
+  exitWeekMax: 130,
   sanitationWeeks: 3,
   pixelsPerWeek: 24,
 };
@@ -69,16 +72,27 @@ export const calculateTimeline = (flock: Flock) => {
 
   const peak = addWeeks(flock.hatchDate, RULES.peakMaxWeek);
   
-  let exit: Date;
-  if (flock.exitDate) {
-    exit = flock.exitDate;
-  } else {
-    const exitWeek = flock.isMolting ? RULES.moltingExitWeek : RULES.stdExitWeek;
-    exit = addWeeks(flock.hatchDate, exitWeek);
-  }
+  // Actual exit (closed) wins over the planned week
+  const exit: Date =
+    flock.closedDate ?? flock.exitDate ?? addWeeks(flock.hatchDate, RULES.defaultExitWeek);
   
   const sanWeeks = RULES.sanitationWeeks || 3; 
   const sanitationEnd = addWeeks(exit, sanWeeks);
   
   return { transfer, peak, exit, sanitationEnd };
+};
+// --- SÜRÜ YAŞAMI ---
+const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+/** Last day that belongs to the flock's records (closed flocks only). */
+export const flockRecordsEnd = (flock: Flock): Date | undefined =>
+  flock.closedDate ? dayStart(flock.closedDate) : undefined;
+
+/** Flock exists on this day: hatched and not yet closed. */
+export const isFlockAliveOn = (flock: Flock, date: Date): boolean => {
+  if (!flock.hatchDate) return false;
+  const d = dayStart(date);
+  if (d < dayStart(flock.hatchDate)) return false;
+  const end = flockRecordsEnd(flock);
+  return !end || d <= end;
 };

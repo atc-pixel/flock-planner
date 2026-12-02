@@ -62,6 +62,7 @@ export function FeedTable() {
         hatchDate: doc.data().hatchDate?.toDate(),
         transferDate: doc.data().transferDate?.toDate(),
         exitDate: doc.data().exitDate?.toDate(),
+        closedDate: doc.data().closedDate?.toDate(),
         name: doc.data().name || '#??',
         initialCount: doc.data().initialCount || 0,
         chickCoopId: doc.data().chickCoopId || undefined
@@ -124,7 +125,9 @@ export function FeedTable() {
     // Tüm sürüleri kontrol et
     for (const flock of allFlocks) {
       const start = startOfDay(flock.hatchDate);
-      const end = flock.exitDate ? startOfDay(flock.exitDate) : addDays(start, 1000);
+      // Actual exit (closed) first, then planned exit
+      const endRaw = flock.closedDate ?? flock.exitDate;
+      const end = endRaw ? startOfDay(endRaw) : addDays(start, 1000);
       
       // Tarih aralığında mı?
       if (targetDate < start || targetDate > end) continue;

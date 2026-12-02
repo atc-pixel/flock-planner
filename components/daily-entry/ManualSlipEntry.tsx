@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import type { ParsedSlip, Row, Cell } from "./types";
-import type { Flock } from "@/lib/utils";
+import { isFlockAliveOn, type Flock } from "@/lib/utils";
 import { ensureAllLevels, yesterdayMidnightLocal, formatYYYYMMDD, solidsCumToDeltaByLevel } from "./utils";
 import { useFlocks } from "./useFlocks";
 import { useFlockDailyLogs } from "./useFlockDailyLogs";
@@ -42,8 +42,12 @@ export default function ManualSlipEntry() {
   }, [flocks]);
 
   const flockOptions = useMemo(
-    () => flocks.filter((f) => String(f?.coopId || "").toUpperCase() === coop && Number(f?.lane) === 1),
-    [flocks, coop]
+    // Sürü bazlı: o kümesteki, seçilen tarihte yaşayan (kapanmamış) tavuk sürüleri
+    () =>
+      flocks.filter(
+        (f) => String(f?.coopId || "").toUpperCase() === coop && Number(f?.lane) === 1 && isFlockAliveOn(f, selectedDate)
+      ),
+    [flocks, coop, selectedDate]
   );
   const selectedFlock = flockOptions.find((f) => f.id === selectedFlockId);
 
