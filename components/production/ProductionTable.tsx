@@ -8,6 +8,7 @@ import { Loader2 } from 'lucide-react';
 import { Flock } from '@/lib/utils';
 import { collection, query, where, getDocs, doc, writeBatch, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { DAILY_LOGS, dayKey, resolveDailyLogIds } from '@/lib/dailyLogs';
 
 import { ProductionToolbar } from './ProductionToolbar';
 import { ProductionTableHeader } from './ProductionTableHeader';
@@ -16,7 +17,19 @@ import { ProductionCharts } from './ProductionCharts';
 import { ProductionWeeklyTable } from './ProductionWeeklyTable';
 import { ProductionLevels } from './ProductionLevels';
 
-import { TableRowData, WeeklyData } from './types';
+import { DailyLogField, TableRowData, WeeklyData } from './types';
+
+// UI field -> daily_logs fields it affects (good count is derived: eggCount = good + broken + dirty)
+const FIELD_MAP: Partial<Record<keyof TableRowData, DailyLogField[]>> = {
+  mortality: ['mortality'],
+  goodCount: ['eggCount'],
+  brokenEggCount: ['brokenEggCount', 'eggCount'],
+  dirtyEggCount: ['dirtyEggCount', 'eggCount'],
+  avgWeight: ['avgWeight'],
+  feedConsumed: ['feedConsumed'],
+  waterConsumed: ['waterConsumed'],
+  notes: ['notes'],
+};
 
 interface ProductionTableProps {
   flock: Flock;
@@ -277,7 +290,10 @@ export function ProductionTable({ flock }: ProductionTableProps) {
   const handleCellChange = useCallback((index: number, field: keyof TableRowData, value: string) => {
     setRows((prevRows) => {
       const newRows = [...prevRows];
-      let row = { ...newRows[index], isDirty: true };
+      const prevRow = newRows[index];
+      const touched = new Set<DailyLogField>(prevRow.dirtyFields ?? []);
+      (FIELD_MAP[field] ?? []).forEach(f => touched.add(f));
+      let row = { ...prevRow, isDirty: true, dirtyFields: Array.from(touched) };
       if (field === 'notes') {
         row.notes = value;
       } else {
@@ -308,30 +324,27 @@ export function ProductionTable({ flock }: ProductionTableProps) {
     setSaving(true);
     try {
         const batch = writeBatch(db);
-        
-        // Değişen satırları kaydet
-        const changes = rows.filter(r => r.isDirty);
+
+        // Değişen satırları kaydet.
+        // - Doc ID kaydetme anında taze okumayla bulunur (ekran açıkken başka yerden
+        //   kayıt atılmış olabilir) -> gün başına tek kayıt.
+        // - Sadece bu ekranda değiştirilen alanlar yazılır (merge) -> başka ekrandan
+        //   girilen alanlar ezilmez, aynı alanda son yazan kazanır.
+        const changes = rows.filter(r => r.isDirty && (r.dirtyFields?.length ?? 0) > 0);
+        const idByDay = await resolveDailyLogIds(flock.id, changes.map(r => r.date));
         changes.forEach(row => {
-          const docData = {
+          const fields: Partial<Record<DailyLogField, number | string>> = {};
+          for (const f of row.dirtyFields ?? []) {
+            fields[f] = f === 'notes' ? (row.notes || "") : (row[f] as number);
+          }
+          const docId = idByDay.get(dayKey(row.date));
+          if (!docId) return;
+          batch.set(doc(db, DAILY_LOGS, docId), {
               flockId: flock.id,
               coopId: flock.coopId,
               date: row.date,
-              mortality: row.mortality,
-              eggCount: row.eggCount,
-              avgWeight: row.avgWeight,
-              brokenEggCount: row.brokenEggCount,
-              dirtyEggCount: row.dirtyEggCount,
-              feedConsumed: row.feedConsumed,
-              waterConsumed: row.waterConsumed,
-              notes: row.notes || ""
-          };
-          if (row.logId) {
-              const ref = doc(db, "daily_logs", row.logId);
-              batch.update(ref, docData);
-          } else {
-              const ref = doc(collection(db, "daily_logs"));
-              batch.set(ref, docData);
-          }
+              ...fields,
+          }, { merge: true });
         });
 
         // Başlangıç sayısı değiştiyse flock'u güncelle

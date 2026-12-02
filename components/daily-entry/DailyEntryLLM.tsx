@@ -17,6 +17,7 @@ import {
 
 import { db } from "@/lib/firebase";
 import { doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
+import { resolveDailyLogId } from "@/lib/dailyLogs";
 
 export default function DailyEntryLLM() {
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -176,7 +177,9 @@ export default function DailyEntryLLM() {
       const dateTs = Timestamp.fromDate(dateObj);
       const createdAt = serverTimestamp();
       const dateYmd = formatYYYYMMDD(dateObj);
+      // daily_log_solids: deterministic ID; daily_logs: reuse the day's existing doc (legacy IDs)
       const docId = `${selectedFlockId}_${dateYmd}`;
+      const dailyLogId = await resolveDailyLogId(selectedFlockId, dateObj);
 
       const payload = {
         coopId,
@@ -206,7 +209,7 @@ export default function DailyEntryLLM() {
       };
 
       const batch = writeBatch(db);
-      batch.set(doc(db, "daily_logs", docId), payload, { merge: true });
+      batch.set(doc(db, "daily_logs", dailyLogId), payload, { merge: true });
       batch.set(doc(db, "daily_log_solids", docId), solidsPayload, { merge: true });
       await batch.commit();
 

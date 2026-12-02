@@ -15,6 +15,7 @@ import { useFlocks } from "./useFlocks";
 
 import { db } from "@/lib/firebase";
 import { doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
+import { resolveDailyLogId } from "@/lib/dailyLogs";
 
 function makeEmptySlip(): ParsedSlip {
   return {
@@ -167,7 +168,9 @@ export default function ManualSlipEntry() {
       const dateTs = Timestamp.fromDate(selectedDate); // 00:00
       const createdAt = serverTimestamp();
 
+      // daily_log_solids: deterministic ID; daily_logs: reuse the day's existing doc (legacy IDs)
       const docId = `${selectedFlockId}_${selectedDateYmd}`;
+      const dailyLogId = await resolveDailyLogId(selectedFlockId, selectedDate);
 
       const payload = {
         coopId,
@@ -201,7 +204,7 @@ export default function ManualSlipEntry() {
       };
 
       const batch = writeBatch(db);
-      batch.set(doc(db, "daily_logs", docId), payload, { merge: true });
+      batch.set(doc(db, "daily_logs", dailyLogId), payload, { merge: true });
       batch.set(doc(db, "daily_log_solids", docId), solidsPayload, { merge: true });
       await batch.commit();
 

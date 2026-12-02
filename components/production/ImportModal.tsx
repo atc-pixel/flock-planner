@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, UploadCloud, AlertTriangle, CheckCircle, FileSpreadsheet, RefreshCw } from 'lucide-react';
 import { writeBatch, doc, collection, getDocs, query, where } from 'firebase/firestore';
+import { DAILY_LOGS, dailyLogDocId, dayKey, resolveDailyLogIds } from '@/lib/dailyLogs';
 import { db } from '@/lib/firebase';
 import { parse, isValid, format } from 'date-fns';
 import { Flock } from '@/lib/utils';
@@ -218,24 +219,18 @@ export function ImportModal({ isOpen, onClose, flock, onSuccess }: ImportModalPr
         let updatedCount = 0;
         let createdCount = 0;
 
+        // Kaydetme anında taze okuma: gün başına tek kayıt (mevcut varsa o, yoksa sabit ID)
+        const idByDay = await resolveDailyLogIds(flock.id, dataToImport.map(r => r.date));
+
         for (let i = 0; i < dataToImport.length; i += batchSize) {
             const chunk = dataToImport.slice(i, i + batchSize);
             const batch = writeBatch(db);
 
             chunk.forEach(record => {
-                // Kayıt var mı kontrol et
                 const existingId = existingMap[record.dateKey];
-                
-                let docRef;
-                if (existingId) {
-                    // VARSA: O ID'yi kullan ve güncelle (merge)
-                    docRef = doc(db, "daily_logs", existingId);
-                    updatedCount++;
-                } else {
-                    // YOKSA: Yeni oluştur
-                    docRef = doc(collection(db, "daily_logs"));
-                    createdCount++;
-                }
+                const docId = idByDay.get(dayKey(record.date)) ?? dailyLogDocId(flock.id, record.date);
+                const docRef = doc(db, DAILY_LOGS, docId);
+                if (existingId) updatedCount++; else createdCount++;
 
                 // merge: true kullanarak sadece ilgili alanları güncelliyoruz, 
                 // diğer alanlar (varsa su, notlar vs.) silinmez.
