@@ -52,6 +52,9 @@ export type PreviewRow = {
   dirtyRate: number;
   hasLog: boolean;
   isTarget: boolean;
+  isToday: boolean;
+  /** true when days are skipped between the previous row and this one */
+  gapBefore: boolean;
   /** For the target row: fields the save will change, with their current saved value. */
   changes: Partial<Record<PatchField, number>>;
 };
@@ -66,10 +69,14 @@ export function buildWeekPreview(
   days = 7
 ): PreviewRow[] {
   const start = startOfDay(flock.hatchDate);
-  const end = startOfDay(target);
-  if (end < start) return [];
-  const windowStart = addDays(end, -(days - 1));
-  const targetKey = dayKey(end);
+  const targetDay = startOfDay(target);
+  if (targetDay < start) return [];
+  // 7 days ending at the selected day, plus today (if later) so the latest state is always visible
+  const today = startOfDay(new Date());
+  const end = today > targetDay ? today : targetDay;
+  const windowStart = addDays(targetDay, -(days - 1));
+  const targetKey = dayKey(targetDay);
+  const todayKey = dayKey(today);
 
   let population = flock.initialCount || 0;
   const out: PreviewRow[] = [];
@@ -81,7 +88,7 @@ export function buildWeekPreview(
 
     const mortality = num(v.mortality);
     population -= mortality; // same order as the card: subtract the day's deaths first
-    if (day < windowStart) continue;
+    if (day < windowStart || (day > targetDay && key !== todayKey)) continue;
 
     const eggCount = num(v.eggCount);
     const broken = num(v.brokenEggCount);
@@ -107,6 +114,8 @@ export function buildWeekPreview(
       dirtyRate: eggCount > 0 ? (dirty / eggCount) * 100 : 0,
       hasLog: !!saved || (isTarget && Object.keys(patch).length > 0),
       isTarget,
+      isToday: key === todayKey,
+      gapBefore: out.length > 0 && dayKey(addDays(day, -1)) !== dayKey(out[out.length - 1].date),
       changes,
     });
   }

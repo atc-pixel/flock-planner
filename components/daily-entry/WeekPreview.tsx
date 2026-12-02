@@ -59,7 +59,7 @@ export default function WeekPreview({
   return (
     <section className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-slate-100">
-        <h3 className="text-sm font-semibold text-slate-900">Verim Kartı Ön İzleme · son 7 gün</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Verim Kartı Ön İzleme · seçili gün ve önceki 6 gün + bugün</h3>
         {target && (
           <div className="text-[11px] text-slate-600">
             {targetHasSavedLog ? "Bu gün için kayıt var: sadece doldurulan alanlar güncellenir." : "Bu gün için yeni kayıt açılacak."}
@@ -91,9 +91,14 @@ export default function WeekPreview({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((r) => (
-                <tr key={r.date.getTime()} className={r.isTarget ? "bg-amber-50/60 font-semibold" : "bg-white"}>
-                  <td className="p-1 border-r border-slate-100 text-center whitespace-nowrap">
+                <React.Fragment key={r.date.getTime()}>
+                {r.gapBefore && (
+                  <tr><td colSpan={COLS.length + 1} className="p-0.5 text-center text-[10px] text-slate-400 bg-slate-50">⋯</td></tr>
+                )}
+                <tr className={r.isTarget ? "bg-amber-100 font-semibold" : "bg-white"}>
+                  <td className={`p-1 border-r border-slate-100 text-center whitespace-nowrap ${r.isTarget ? "border-l-4 border-l-amber-500" : ""}`}>
                     {format(r.date, "d MMM EEE", { locale: tr })}
+                    {r.isToday && <span className="ml-1 rounded bg-slate-200 px-1 text-[9px] font-bold text-slate-600">BUGÜN</span>}
                   </td>
                   {COLS.map((c) => {
                     const hit = r.isTarget && c.fields?.some((f) => f in r.changes);
@@ -109,6 +114,7 @@ export default function WeekPreview({
                     );
                   })}
                 </tr>
+                </React.Fragment>
               ))}
             </tbody>
           </table>
