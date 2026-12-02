@@ -4,7 +4,8 @@ import React from 'react';
 import { format, isValid, parseISO, addWeeks, differenceInWeeks, differenceInCalendarDays, addDays } from 'date-fns';
 import { tr } from 'date-fns/locale';
 import { Bird, RefreshCw, ArrowRightCircle, LogOut, Edit3, X, Egg } from 'lucide-react';
-import { Flock, INITIAL_COOPS } from '@/lib/utils';
+import { Flock, INITIAL_COOPS, RULES } from '@/lib/utils';
+import { CloseFlockPanel } from './CloseFlockPanel';
 
 interface SidebarRightProps {
   selectedFlock: Flock | null | undefined;
@@ -64,11 +65,10 @@ export function SidebarRight({ selectedFlock, onUpdateFlock }: SidebarRightProps
     return (diff + 1).toString();
   };
 
+  // Çıkış haftası moltinge bağlı değil. Kapatma sonrası seçili hafta aralık dışındaysa o da listelenir.
   const getExitWeekRange = () => {
-    if (selectedFlock?.isMolting) {
-        return { start: 112, end: 130 };
-    }
-    return { start: 70, end: 105 };
+    const current = Number(getCurrentWeekValue(selectedFlock?.exitDate)) || RULES.exitWeekMin;
+    return { start: Math.min(RULES.exitWeekMin, current), end: Math.max(RULES.exitWeekMax, current) };
   };
 
   const exitRange = getExitWeekRange();
@@ -274,7 +274,7 @@ export function SidebarRight({ selectedFlock, onUpdateFlock }: SidebarRightProps
 
             <div className="space-y-1">
                 <label className="text-[11px] font-bold text-red-600 uppercase flex items-center gap-1.5">
-                  <LogOut size={12} /> Çıkış Haftası (Kesim)
+                  <LogOut size={12} /> Planlanan Çıkış Haftası
                 </label>
                 <div className="relative">
                     <select 
@@ -282,7 +282,7 @@ export function SidebarRight({ selectedFlock, onUpdateFlock }: SidebarRightProps
                         onChange={(e) => handleWeekSelect('exitDate', e.target.value)}
                         className="w-full bg-red-50/50 border border-red-200 text-red-900 text-sm rounded-lg p-2.5 pr-8 focus:ring-2 focus:ring-red-500 outline-none font-mono appearance-none cursor-pointer hover:bg-white transition-colors"
                     >
-                        <option value="">Otomatik ({selectedFlock.isMolting ? '125' : '90'}. Hafta)</option>
+                        <option value="">Otomatik ({RULES.defaultExitWeek}. Hafta)</option>
                         {Array.from({ length: exitWeekCount }, (_, i) => i + exitRange.start).map(week => (
                             <option key={week} value={week}>
                                 {week}. Hafta - {formatDateShort(addWeeks(selectedFlock.hatchDate, week - 1))}
@@ -304,6 +304,8 @@ export function SidebarRight({ selectedFlock, onUpdateFlock }: SidebarRightProps
                     </div>
                 </div>
             </div>
+
+            <CloseFlockPanel key={selectedFlock.id} flock={selectedFlock} onUpdateFlock={onUpdateFlock} />
 
             <hr className="border-slate-100" />
 

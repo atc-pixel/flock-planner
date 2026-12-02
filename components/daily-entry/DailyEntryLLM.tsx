@@ -13,7 +13,9 @@ import {
   formatDDMMYYYY,
   formatYYYYMMDD,
   yesterdayMidnightLocal,
+  parseDDMMYYYYToDate,
 } from "./utils";
+import { isFlockAliveOn } from "@/lib/utils";
 
 import { db } from "@/lib/firebase";
 import { doc, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
@@ -101,8 +103,13 @@ export default function DailyEntryLLM() {
       return;
     }
 
+    // Sürü bazlı: fiş tarihinde yaşayan (kapanmamış) tavuk sürüsü otomatik seçilir
+    const slipDate = parseDDMMYYYYToDate(String(slip.date ?? "-")) ?? yesterdayMidnightLocal();
     const coopFlocks = flocks.filter(
-      (f) => String(f.coopId ?? "").trim().toUpperCase() === normalized
+      (f) =>
+        String(f.coopId ?? "").trim().toUpperCase() === normalized &&
+        Number(f.lane) === 1 &&
+        isFlockAliveOn(f, slipDate)
     );
     if (coopFlocks.length === 0) return;
 

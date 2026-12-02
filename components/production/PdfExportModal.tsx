@@ -15,7 +15,7 @@ import {
   startOfMonth,
   
 } from 'date-fns';
-import { Flock } from '@/lib/utils';
+import { Flock, flockRecordsEnd } from '@/lib/utils';
 
 type DailyLog = {
   date: Date;
@@ -258,7 +258,8 @@ export function PdfExportModal({ isOpen, onClose, flock }: PdfExportModalProps) 
 
     const start = flock.hatchDate;
     const lastLogDate = logs.length ? logs[logs.length - 1].date : start;
-    const end = isAfter(new Date(), lastLogDate) ? new Date() : lastLogDate;
+    const closed = flockRecordsEnd(flock);
+    const end = closed && isAfter(closed, lastLogDate) ? closed : closed ? lastLogDate : isAfter(new Date(), lastLogDate) ? new Date() : lastLogDate;
 
     let running = safeNumber(flock.initialCount);
     for (let d = start; !isAfter(d, end); d = addDays(d, 1)) {

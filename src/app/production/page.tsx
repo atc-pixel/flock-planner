@@ -6,7 +6,7 @@ import { db, auth } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, orderBy, query, onSnapshot } from 'firebase/firestore'; 
 import { isAfter, isBefore, addWeeks } from 'date-fns';
-import { Flock, INITIAL_COOPS, calculateTimeline } from '@/lib/utils';
+import { Flock, INITIAL_COOPS, calculateTimeline, isFlockAliveOn } from '@/lib/utils';
 import { Bird, AlertCircle, History, X, Home, FileSpreadsheet, FileDown } from 'lucide-react';
 
 import { ImportModal } from '@/components/production/ImportModal';
@@ -45,6 +45,8 @@ export default function ProductionPage() {
           hatchDate: doc.data().hatchDate?.toDate(),
           transferDate: doc.data().transferDate?.toDate(),
           exitDate: doc.data().exitDate?.toDate(),
+          closedDate: doc.data().closedDate?.toDate(),
+          moltDate: doc.data().moltDate?.toDate(),
           name: doc.data().name || '#??',
           initialCount: doc.data().initialCount || 0,
           chickCoopId: doc.data().chickCoopId || undefined
@@ -100,7 +102,11 @@ export default function ProductionPage() {
         <div className="grid grid-cols-6 gap-3 mb-6">
             {productionCoops.map(coop => {
                 const isActive = selectedCoopId === coop.id;
-                const hasActiveFlock = allFlocks.some(f => f.coopId === coop.id && isBefore(f.hatchDate, new Date()) && (!f.exitDate || isAfter(f.exitDate, new Date())));
+                const hasActiveFlock = allFlocks.some(f => {
+                    if (f.coopId !== coop.id || !isFlockAliveOn(f, new Date())) return false;
+                    const tl = calculateTimeline(f);
+                    return !tl || isAfter(tl.exit, new Date());
+                });
 
                 return (
                     <button
@@ -136,6 +142,11 @@ export default function ProductionPage() {
                                 <span className="text-[10px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full font-bold border border-slate-200 uppercase">
                                     {selectedFlock.coopId}
                                 </span>
+                                {selectedFlock.closedDate && (
+                                    <span className="text-[10px] px-2 py-0.5 bg-red-50 text-red-700 rounded-full font-bold border border-red-200 uppercase">
+                                        Çıktı · {selectedFlock.closedDate.toLocaleDateString('tr-TR')}
+                                    </span>
+                                )}
                             </div>
                             <div className="text-sm text-slate-500 font-medium flex flex-wrap gap-3 mt-1">
                                 <span>Giriş: <span className="text-slate-800 font-bold">{selectedFlock.hatchDate?.toLocaleDateString('tr-TR')}</span></span>
@@ -201,7 +212,7 @@ export default function ProductionPage() {
                                                     }}
                                                     className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 text-xs text-slate-600 hover:text-slate-900 flex justify-between items-center transition-colors"
                                                 >
-                                                    <span className="font-bold">{f.name}</span>
+                                                    <span className="font-bold">{f.name}{f.closedDate && <span className="ml-1 text-[9px] font-bold text-red-500">ÇIKTI</span>}</span>
                                                     <span className="opacity-50">{f.hatchDate?.toLocaleDateString('tr-TR')}</span>
                                                 </button>
                                             ))}
