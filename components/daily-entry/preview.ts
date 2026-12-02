@@ -5,7 +5,7 @@ import { addDays, differenceInWeeks, eachDayOfInterval, startOfDay } from "date-
 import { dayKey } from "@/lib/dailyLogs";
 import type { Flock } from "@/lib/utils";
 import type { ParsedSlip } from "./types";
-import { deriveDaily, isDash } from "./utils";
+import { deriveDaily, isDash, solidsCumToDeltaByLevel } from "./utils";
 
 export type DailyLogValues = {
   mortality?: number;
@@ -120,4 +120,29 @@ export function buildWeekPreview(
     });
   }
   return out;
+}
+
+export type FloorTotal = { level: number; solid: number; total: number | null; belowAbove: boolean };
+
+/**
+ * Per-floor total = floor's own 'Sağlam' (counter reading minus the floor above,
+ * same rule as daily_log_solids) + (Kirli + Kırık) × 30. Null when the floor is empty.
+ */
+export function floorTotals(slip: ParsedSlip): FloorTotal[] {
+  const cum: Record<string, number> = {};
+  for (const r of slip.rows) cum[String(r.level)] = isDash(r.solid) ? 0 : r.solid;
+  const delta = solidsCumToDeltaByLevel(cum);
+  return slip.rows.map((r) => {
+    const empty = isDash(r.solid) && isDash(r.dirty) && isDash(r.broken);
+    const trays = (isDash(r.dirty) ? 0 : r.dirty) + (isDash(r.broken) ? 0 : r.broken);
+    const solid = isDash(r.solid) ? 0 : delta[String(r.level)] ?? 0;
+    const above = r.level < 7 ? cum[String(r.level + 1)] : 0;
+    return {
+      level: r.level,
+      solid,
+      total: empty ? null : solid + trays * 30,
+      // counter reading lower than the floor above: entered per-floor by mistake?
+      belowAbove: !isDash(r.solid) && above > 0 && r.solid < above,
+    };
+  });
 }
