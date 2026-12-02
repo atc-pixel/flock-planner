@@ -1,3 +1,13 @@
+export type DailyLogField =
+  | 'mortality'
+  | 'eggCount'
+  | 'brokenEggCount'
+  | 'dirtyEggCount'
+  | 'avgWeight'
+  | 'feedConsumed'
+  | 'waterConsumed'
+  | 'notes';
+
 export type TableRowData = {
   date: Date;
   logId?: string;
@@ -23,6 +33,8 @@ export type TableRowData = {
   ageInWeeks: number;
   
   isDirty: boolean;
+  // daily_logs fields edited since last load; only these are written on save
+  dirtyFields?: DailyLogField[];
   
   specialEvent?: {
     title: string;
