@@ -8,7 +8,7 @@ import { FeedTableRow } from './FeedTableRow';
 import { FeedChange, useFeedData } from './useFeedData';
 import {
   birdsByDay, consumptionForColumn, ConsumptionCell, dayKey, FeedCell, FeedField, flockCoopOn,
-  isTransferDay, phaseOn, recentAverage, VIEW_FUTURE_DAYS, VIEW_PAST_DAYS,
+  FlockColumn, isTransferDay, phaseOn, recentAverage, VIEW_FUTURE_DAYS, VIEW_PAST_DAYS,
 } from './feedModel';
 import type { RowCell } from './types';
 
@@ -28,7 +28,13 @@ export function FeedTable() {
   const viewEnd = useMemo(() => addDays(today, VIEW_FUTURE_DAYS), [today]);
   const days = useMemo(() => eachDayOfInterval({ start: viewStart, end: viewEnd }), [viewStart, viewEnd]);
 
-  const { columns, data, loading, error, reload, save } = useFeedData(viewStart, viewEnd);
+  const { slots, data, calcStart, loading, error, reload, save } = useFeedData(viewStart, viewEnd);
+  const columns = useMemo(() => slots.map((s) => s.col).filter((c): c is FlockColumn => !!c), [slots]);
+  // Consumption is computed from the lookback reading on, but only the view rows are shown
+  const calcDays = useMemo(
+    () => eachDayOfInterval({ start: calcStart < viewStart ? calcStart : viewStart, end: viewEnd }),
+    [calcStart, viewStart, viewEnd]
+  );
   const [edits, setEdits] = useState<Edits>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -53,46 +59,56 @@ export function FeedTable() {
     return out;
   }, [columns, data, edits]);
 
-  const perColumn = useMemo(
+  const perSlot = useMemo(
     () =>
-      columns.map((col) => {
+      slots.map((slot) => {
+        const col = slot.col;
+        if (!col) return { slot, col };
         const d = data.get(col.flock.id);
         const cells = effective.get(col.flock.id) ?? new Map<string, FeedCell>();
-        const birds = birdsByDay(col.flock, d?.mortalityBeforeView ?? 0, d?.mortalityByDay ?? new Map(), days);
-        const cons = consumptionForColumn(col, days, cells, birds);
-        return { col, cells, birds, cons };
+        const birds = birdsByDay(col.flock, d?.mortalityBeforeView ?? 0, d?.mortalityByDay ?? new Map(), calcDays);
+        const cons = consumptionForColumn(col, calcDays, cells, birds);
+        return { slot, col, cells, birds, cons };
       }),
-    [columns, data, effective, days]
+    [slots, data, effective, calcDays]
   );
 
   const summaries: ColumnSummary[] = useMemo(
     () =>
-      perColumn.map(({ col, birds, cons }) => {
+      perSlot.map(({ slot, col, birds, cons }) => {
+        if (!col || !birds || !cons) return { coopId: slot.coopId, birds: null, avg7: null };
         const f = col.flock;
-        const refDay = col.lastDay && col.lastDay < today ? col.lastDay : today;
         const t = f.transferDate;
         return {
+          coopId: slot.coopId,
           col,
-          birds: birds.get(dayKey(refDay)) ?? null,
-          avg7: recentAverage(cons, days),
+          birds: birds.get(dayKey(today)) ?? null,
+          avg7: recentAverage(cons, calcDays),
           transfer:
             t && f.chickCoopId && startOfDay(t) >= viewStart && startOfDay(t) <= viewEnd
               ? { from: f.chickCoopId, to: f.coopId, date: t }
               : undefined,
         };
       }),
-    [perColumn, days, today, viewStart, viewEnd]
+    [perSlot, calcDays, today, viewStart, viewEnd]
   );
 
   const rows = useMemo(
     () =>
       days.map((day) => {
         const k = dayKey(day);
-        const cells: RowCell[] = perColumn.map(({ col, cells, cons }) => {
+        const cells: RowCell[] = perSlot.map(({ slot, col, cells, cons }) => {
+          if (!col || !cells || !cons) {
+            return {
+              slotId: slot.coopId, flockId: '', phase: 'none', transferDay: false, coopId: slot.coopId,
+              producedFeed: null, currentFeed: null, consumption: null, negative: false, dirty: [],
+            };
+          }
           const phase = phaseOn(col, day);
           const cell = cells.get(k);
           const c: ConsumptionCell | undefined = cons.get(k);
           return {
+            slotId: slot.coopId,
             flockId: col.flock.id,
             phase,
             transferDay: phase !== 'none' && isTransferDay(col.flock, day),
@@ -105,11 +121,11 @@ export function FeedTable() {
           };
         });
         const signature = cells
-          .map((c) => `${c.flockId}:${c.phase}:${c.producedFeed}:${c.currentFeed}:${c.consumption}:${c.negative}:${c.dirty.join(',')}`)
+          .map((c) => `${c.slotId}:${c.flockId}:${c.phase}:${c.producedFeed}:${c.currentFeed}:${c.consumption}:${c.negative}:${c.dirty.join(',')}`)
           .join('|');
         return { day, key: k, cells, signature };
       }),
-    [days, perColumn]
+    [days, perSlot]
   );
 
   const dirtyCount = useMemo(
@@ -160,12 +176,12 @@ export function FeedTable() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   useEffect(() => {
-    if (loading || scrolled.current || columns.length === 0) return;
+    if (loading || scrolled.current || slots.length === 0) return;
     scrolled.current = true;
     const row = document.getElementById(`feed-row-${dayKey(today)}`);
     const box = scrollRef.current;
     if (row && box) box.scrollTop = Math.max(0, row.offsetTop - box.clientHeight * 0.6);
-  }, [loading, columns.length, today]);
+  }, [loading, slots.length, today]);
 
   const handleSave = async () => {
     const changes: FeedChange[] = [];
@@ -217,10 +233,7 @@ export function FeedTable() {
             Yükleniyor...
           </div>
         )}
-        {!loading && columns.length === 0 && !error && (
-          <div className="p-6 text-sm text-slate-500">Bu tarih aralığında aktif sürü yok.</div>
-        )}
-        {columns.length > 0 && (
+        {slots.length > 0 && (
           <table className="border-collapse text-left text-xs w-max">
             <FeedTableHeader columns={summaries} />
             <tbody>

@@ -44,27 +44,26 @@ export function phaseOn(col: FlockColumn, date: Date): DayPhase {
 export const isTransferDay = (flock: Flock, date: Date) =>
   !!flock.transferDate && dayKey(flock.transferDate) === dayKey(date);
 
-const coopOrder = (coopId: string) => {
-  const i = INITIAL_COOPS.findIndex((c) => c.id === coopId);
-  return i < 0 ? 99 : i;
-};
+/** One fixed column per building: T1..T6, C1, C2. */
+export type CoopSlot = { coopId: string; coopName: string; col?: FlockColumn };
 
-/** Flocks whose feed window (hatch-10 .. closed) overlaps the view, ordered by current building. */
-export function buildColumns(flocks: Flock[], viewStart: Date, viewEnd: Date): FlockColumn[] {
-  const today = new Date();
-  return flocks
-    .filter((f) => f.hatchDate)
-    .map((f) => ({
-      flock: f,
-      firstDay: startOfDay(addDays(f.hatchDate, -PREP_DAYS)),
-      lastDay: f.closedDate ? startOfDay(f.closedDate) : undefined,
-    }))
-    .filter((c) => c.firstDay <= viewEnd && (!c.lastDay || c.lastDay >= viewStart))
-    .sort(
-      (a, b) =>
-        coopOrder(flockCoopOn(a.flock, today)) - coopOrder(flockCoopOn(b.flock, today)) ||
-        +a.flock.hatchDate - +b.flock.hatchDate
-    );
+/**
+ * Active (not closed) flocks placed in the building they are in today, per the planner.
+ * A flock's whole feed history follows it: after transfer it shows under the hen building.
+ * Closed flocks are not shown here (their feed history will live on the production card).
+ */
+export function buildSlots(flocks: Flock[], viewEnd: Date, today = new Date()): CoopSlot[] {
+  const cols: FlockColumn[] = flocks
+    .filter((f) => f.hatchDate && !f.closedDate)
+    .map((f) => ({ flock: f, firstDay: startOfDay(addDays(f.hatchDate, -PREP_DAYS)) }))
+    .filter((c) => c.firstDay <= viewEnd)
+    .sort((a, b) => +a.flock.hatchDate - +b.flock.hatchDate); // older occupant first
+
+  return INITIAL_COOPS.map((coop) => {
+    const here = cols.filter((c) => flockCoopOn(c.flock, today) === coop.id);
+    if (here.length > 1) console.warn(`Feed registry: ${coop.id} has ${here.length} active flocks; showing ${here[0].flock.name}`);
+    return { coopId: coop.id, coopName: coop.id, col: here[0] };
+  });
 }
 
 /** Birds alive at the end of each day (same rule as the production card). */

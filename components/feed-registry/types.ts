@@ -12,7 +12,8 @@ export type FeedLog = {
 
 /** One flock's three cells (Yapılan / Mevcut / Ortalama) on one day, ready to render. */
 export type RowCell = {
-  flockId: string;
+  slotId: string; // building column
+  flockId: string; // '' when the building is empty
   phase: DayPhase;
   transferDay: boolean;
   coopId: string;

@@ -1,18 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { startOfDay } from 'date-fns';
+import { addDays, startOfDay } from 'date-fns';
 import {
   collection, doc, DocumentData, getAggregateFromServer, getDocs, orderBy, query, Query, sum, Timestamp, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Flock } from '@/lib/utils';
-import { buildColumns, dayKey, FeedCell, FeedField, flockCoopOn, FlockColumn } from './feedModel';
+import { buildSlots, CoopSlot, dayKey, FeedCell, FeedField, flockCoopOn, FlockColumn } from './feedModel';
 
 export type FlockFeedData = {
   cells: Map<string, FeedCell>; // dayKey -> saved feed log
-  mortalityBeforeView: number; // sum of mortality from hatch to viewStart (server-side aggregate)
-  mortalityByDay: Map<string, number>; // inside the view only
+  mortalityBeforeView: number; // sum of mortality from hatch to calcStart (server-side aggregate)
+  mortalityByDay: Map<string, number>; // calcStart .. viewEnd
 };
 
 export type FeedChange = { flock: Flock; day: Date; values: Partial<Record<FeedField, number | null>> };
@@ -55,14 +55,47 @@ async function sumMortality(q: Query): Promise<number> {
   return total;
 }
 
+/** Lookback step when searching the 'Mevcut' reading before the view (readings are ~monthly). */
+const LOOKBACK_STEP_DAYS = 35;
+const LOOKBACK_MAX_STEPS = 4;
+
+function readFeedDocs(
+  docs: { id: string; data: () => DocumentData }[],
+  into: Map<string, Map<string, FeedCell>>
+) {
+  for (const d of docs) {
+    const x = d.data();
+    if (!x.flockId || !x.date?.toDate) continue;
+    const m = into.get(x.flockId) ?? new Map<string, FeedCell>();
+    m.set(dayKey(x.date.toDate()), {
+      logId: d.id,
+      producedFeed: Number(x.producedFeed) || 0,
+      currentFeed: x.currentFeed ?? null,
+      dirty: [],
+    });
+    into.set(x.flockId, m);
+  }
+}
+
+const feedRange = (from: Date, toExclusive: Date) =>
+  getDocs(
+    query(
+      collection(db, 'feed_logs'),
+      where('date', '>=', Timestamp.fromDate(startOfDay(from))),
+      where('date', '<', Timestamp.fromDate(startOfDay(toExclusive))),
+      orderBy('date', 'asc')
+    )
+  );
+
 /**
- * Loads only what the view needs: flocks, feed logs in the window, and per visible flock
- * the mortality before the window as one aggregate plus daily mortality inside the window.
- * (Previously the page downloaded every daily_logs document.)
+ * Loads only what the view needs: flocks, feed logs in the window plus a lookback to the last
+ * 'Mevcut' reading before it (so averages are filled from the first row), and per visible flock
+ * the mortality before that point as one aggregate plus daily mortality after it.
  */
 export function useFeedData(viewStart: Date, viewEnd: Date) {
-  const [columns, setColumns] = useState<FlockColumn[]>([]);
+  const [slots, setSlots] = useState<CoopSlot[]>([]);
   const [data, setData] = useState<Map<string, FlockFeedData>>(new Map());
+  const [calcStart, setCalcStart] = useState<Date>(viewStart);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,44 +104,52 @@ export function useFeedData(viewStart: Date, viewEnd: Date) {
     setError(null);
     try {
       const flockSnap = await getDocs(collection(db, 'flocks'));
-      const cols = buildColumns(flockSnap.docs.map((d) => toFlock(d.id, d.data())), viewStart, viewEnd);
+      const nextSlots = buildSlots(flockSnap.docs.map((d) => toFlock(d.id, d.data())), viewEnd);
+      const cols = nextSlots.map((s) => s.col).filter((c): c is FlockColumn => !!c);
 
-      const feedSnap = await getDocs(
-        query(
-          collection(db, 'feed_logs'),
-          where('date', '>=', Timestamp.fromDate(startOfDay(viewStart))),
-          where('date', '<=', Timestamp.fromDate(startOfDay(viewEnd))),
-          orderBy('date', 'asc')
-        )
-      );
       const feedByFlock = new Map<string, Map<string, FeedCell>>();
-      feedSnap.forEach((d) => {
-        const x = d.data();
-        if (!x.flockId || !x.date?.toDate) return;
-        const m = feedByFlock.get(x.flockId) ?? new Map<string, FeedCell>();
-        m.set(dayKey(x.date.toDate()), {
-          logId: d.id,
-          producedFeed: Number(x.producedFeed) || 0,
-          currentFeed: x.currentFeed ?? null,
-          dirty: [],
-        });
-        feedByFlock.set(x.flockId, m);
-      });
+      readFeedDocs((await feedRange(viewStart, addDays(viewEnd, 1))).docs, feedByFlock);
+
+      // Lookback: find, per flock, the last 'Mevcut' reading before the view. Not needed before the
+      // flock's first day, nor before its transfer (intervals restart on the transfer day).
+      const bound = (c: FlockColumn) => {
+        const t = c.flock.transferDate && startOfDay(c.flock.transferDate);
+        return t && t <= viewStart && t > c.firstDay ? t : c.firstDay;
+      };
+      const anchor = new Map<string, Date>();
+      const pending = () => cols.filter((c) => bound(c) < viewStart && !anchor.has(c.flock.id));
+      let cursor = viewStart;
+      for (let step = 0; step < LOOKBACK_MAX_STEPS && pending().length > 0; step++) {
+        const from = addDays(cursor, -LOOKBACK_STEP_DAYS);
+        const snap = await feedRange(from, cursor);
+        readFeedDocs(snap.docs, feedByFlock);
+        for (const c of pending()) {
+          const cells = feedByFlock.get(c.flock.id);
+          let best: Date | undefined;
+          cells?.forEach((cell, k) => {
+            const [y, m, d] = k.split('-').map(Number);
+            const day = new Date(y, m - 1, d);
+            if (cell.currentFeed !== null && day < viewStart && day >= bound(c) && (!best || day > best)) best = day;
+          });
+          if (best) anchor.set(c.flock.id, best);
+        }
+        cursor = from;
+      }
+      const start = [...anchor.values()].reduce((a, b) => (b < a ? b : a), startOfDay(viewStart));
 
       const entries = await Promise.all(
         cols.map(async ({ flock }) => {
           const hatch = startOfDay(flock.hatchDate);
           const base = query(collection(db, 'daily_logs'), where('flockId', '==', flock.id));
           let before = 0;
-          if (hatch < viewStart) {
-            const beforeQ = query(base, where('date', '>=', hatch), where('date', '<', startOfDay(viewStart)));
-            before = await sumMortality(beforeQ);
+          if (hatch < start) {
+            before = await sumMortality(query(base, where('date', '>=', hatch), where('date', '<', start)));
           }
-          const inView = await getDocs(
-            query(base, where('date', '>=', hatch > viewStart ? hatch : startOfDay(viewStart)), where('date', '<=', viewEnd))
+          const inRange = await getDocs(
+            query(base, where('date', '>=', hatch > start ? hatch : start), where('date', '<=', viewEnd))
           );
           const byDay = new Map<string, number>();
-          inView.forEach((d) => {
+          inRange.forEach((d) => {
             const x = d.data();
             if (x.date?.toDate) byDay.set(dayKey(x.date.toDate()), Number(x.mortality) || 0);
           });
@@ -121,7 +162,8 @@ export function useFeedData(viewStart: Date, viewEnd: Date) {
         })
       );
 
-      setColumns(cols);
+      setSlots(nextSlots);
+      setCalcStart(start);
       setData(new Map(entries));
     } catch (e: unknown) {
       console.error(e);
@@ -171,5 +213,5 @@ export function useFeedData(viewStart: Date, viewEnd: Date) {
     await batch.commit();
   }, []);
 
-  return { columns, data, loading, error, reload: load, save };
+  return { slots, data, calcStart, loading, error, reload: load, save };
 }

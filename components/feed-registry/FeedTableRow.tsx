@@ -17,7 +17,7 @@ const PHASE_BG: Record<RowCell['phase'], string> = {
 };
 
 const INPUT =
-  'w-full h-7 text-center bg-transparent focus:bg-white outline-none focus:ring-1 focus:ring-inset focus:ring-emerald-500 rounded font-bold text-[11px] tabular-nums appearance-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]';
+  'w-full h-7 px-0 text-center bg-transparent focus:bg-white outline-none focus:ring-1 focus:ring-inset focus:ring-emerald-500 rounded font-bold text-[11px] tabular-nums appearance-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [-moz-appearance:textfield]';
 
 export const inputId = (flockId: string, field: FeedField, rowIndex: number) => `feed-${flockId}-${field}-${rowIndex}`;
 
@@ -63,10 +63,10 @@ function FeedTableRowInner({ rowIndex, date, isToday, isFuture, cells, onCellCha
         const bg = PHASE_BG[c.phase];
         const edge = c.transferDay ? 'border-t-2 border-t-sky-500' : '';
         const dirtyBg = (f: FeedField) => (c.dirty.includes(f) ? 'bg-yellow-200' : '');
-        const title = disabled ? 'Sürü bu tarihte aktif değil' : `${c.coopId}${c.phase === 'prep' ? ' · Hazırlık yemi' : ''}`;
+        const title = !c.flockId ? 'Binada sürü yok' : disabled ? 'Sürü bu tarihte aktif değil' : `${c.coopId}${c.phase === 'prep' ? ' · Hazırlık yemi' : ''}`;
         return (
-          <React.Fragment key={c.flockId}>
-            <td className={`p-0 border-r border-slate-200 w-16 ${bg} ${edge} ${dirtyBg('producedFeed')}`} title={title}>
+          <React.Fragment key={c.slotId}>
+            <td className={`p-0 border-r border-slate-200 w-14 ${bg} ${edge} ${dirtyBg('producedFeed')}`} title={title}>
               {!disabled && (
                 <input
                   id={inputId(c.flockId, 'producedFeed', rowIndex)}
@@ -80,7 +80,7 @@ function FeedTableRowInner({ rowIndex, date, isToday, isFuture, cells, onCellCha
                 />
               )}
             </td>
-            <td className={`p-0 border-r border-slate-200 w-16 ${bg} ${edge} ${dirtyBg('currentFeed')}`} title={title}>
+            <td className={`p-0 border-r border-slate-200 w-14 ${bg} ${edge} ${dirtyBg('currentFeed')}`} title={title}>
               {!disabled && (
                 <input
                   id={inputId(c.flockId, 'currentFeed', rowIndex)}
@@ -94,7 +94,7 @@ function FeedTableRowInner({ rowIndex, date, isToday, isFuture, cells, onCellCha
                 />
               )}
             </td>
-            <td className={`p-0 border-r-2 border-slate-400 w-16 ${bg} ${edge}`}>
+            <td className={`p-0 border-r-2 border-slate-400 w-12 ${bg} ${edge}`}>
               <div className="relative flex items-center justify-center h-7">
                 {c.transferDay && (
                   <span className="absolute -top-px left-0 rounded-br bg-sky-500 px-1 text-[7px] font-bold leading-3 text-white">
