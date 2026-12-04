@@ -128,13 +128,3 @@ export function consumptionForColumn(
   }
   return out;
 }
-
-/** Mean of the consumption values over the last n days up to today (header summary). */
-export function recentAverage(cons: Map<string, ConsumptionCell>, days: Date[], n = 7): number | null {
-  const today = startOfDay(new Date());
-  const vals = days
-    .filter((d) => d <= today && d > addDays(today, -n))
-    .map((d) => cons.get(dayKey(d))?.value)
-    .filter((v): v is number => typeof v === 'number');
-  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-}

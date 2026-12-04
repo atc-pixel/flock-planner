@@ -1,17 +1,12 @@
 'use client';
 
 import React from 'react';
-import { format } from 'date-fns';
-import { tr } from 'date-fns/locale';
 import { FlockColumn } from './feedModel';
 
 export type ColumnSummary = {
   coopId: string;
   col?: FlockColumn; // undefined = empty building
   birds: number | null;
-  avg7: number | null;
-  /** Transfer inside the visible window: from -> to on date */
-  transfer?: { from: string; to: string; date: Date };
 };
 
 export function FeedTableHeader({ columns }: { columns: ColumnSummary[] }) {
@@ -21,7 +16,7 @@ export function FeedTableHeader({ columns }: { columns: ColumnSummary[] }) {
         <th rowSpan={2} className="sticky left-0 z-30 w-16 border-b border-r border-slate-200 bg-slate-100 p-1">
           Tarih
         </th>
-        {columns.map(({ coopId, col, birds, avg7, transfer }) => {
+        {columns.map(({ coopId, col, birds }) => {
           const chick = coopId.startsWith('C');
           return (
             <th
@@ -37,15 +32,9 @@ export function FeedTableHeader({ columns }: { columns: ColumnSummary[] }) {
                 {col ? (
                   <span className="text-[9px] font-semibold text-slate-500">
                     {birds !== null ? `${birds.toLocaleString('tr-TR')} hayvan` : 'Hazırlık'}
-                    {avg7 !== null && <> · 7g <span className="text-emerald-700">{avg7.toFixed(1)} g</span></>}
                   </span>
                 ) : (
                   <span className="text-[9px] font-semibold text-slate-400">Boş</span>
-                )}
-                {transfer && (
-                  <span className="text-[9px] font-semibold text-sky-700">
-                    {transfer.from} → {transfer.to} · {format(transfer.date, 'd MMM', { locale: tr })}
-                  </span>
                 )}
               </div>
             </th>

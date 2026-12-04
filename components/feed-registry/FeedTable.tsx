@@ -8,7 +8,7 @@ import { FeedTableRow } from './FeedTableRow';
 import { FeedChange, useFeedData } from './useFeedData';
 import {
   birdsByDay, consumptionForColumn, ConsumptionCell, dayKey, FeedCell, FeedField, flockCoopOn,
-  FlockColumn, isTransferDay, phaseOn, recentAverage, VIEW_FUTURE_DAYS, VIEW_PAST_DAYS,
+  FlockColumn, isTransferDay, phaseOn, VIEW_FUTURE_DAYS, VIEW_PAST_DAYS,
 } from './feedModel';
 import type { RowCell } from './types';
 
@@ -75,22 +75,12 @@ export function FeedTable() {
 
   const summaries: ColumnSummary[] = useMemo(
     () =>
-      perSlot.map(({ slot, col, birds, cons }) => {
-        if (!col || !birds || !cons) return { coopId: slot.coopId, birds: null, avg7: null };
-        const f = col.flock;
-        const t = f.transferDate;
-        return {
-          coopId: slot.coopId,
-          col,
-          birds: birds.get(dayKey(today)) ?? null,
-          avg7: recentAverage(cons, calcDays),
-          transfer:
-            t && f.chickCoopId && startOfDay(t) >= viewStart && startOfDay(t) <= viewEnd
-              ? { from: f.chickCoopId, to: f.coopId, date: t }
-              : undefined,
-        };
-      }),
-    [perSlot, calcDays, today, viewStart, viewEnd]
+      perSlot.map(({ slot, col, birds }) => ({
+        coopId: slot.coopId,
+        col,
+        birds: birds?.get(dayKey(today)) ?? null,
+      })),
+    [perSlot, today]
   );
 
   const rows = useMemo(
