@@ -19,6 +19,8 @@ import {
 import type { DailyLogSolidsDoc, LevelNo, LevelsRowData, SolidsByLevel } from './types';
 
 const LEVELS: LevelNo[] = [1, 2, 3, 4, 5, 6, 7];
+const CHART_RANGES = [30, 90] as const;
+type ChartRange = (typeof CHART_RANGES)[number];
 
 function toDateOrUndefined(v: unknown): Date | undefined {
   return v instanceof Timestamp ? v.toDate() : undefined;
@@ -58,6 +60,7 @@ export function ProductionLevels({ flock }: { flock: Flock }) {
   const [docs, setDocs] = useState<DailyLogSolidsDoc[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false);
+  const [chartRange, setChartRange] = useState<ChartRange>(30);
 
   const fetchSolids = useCallback(async () => {
     setLoading(true);
@@ -161,16 +164,22 @@ export function ProductionLevels({ flock }: { flock: Flock }) {
   }, [loading, rows]);
 
   const chartData = useMemo(() => {
-    return rows.map((r) => ({
-      key: format(r.date, 'yyyy-MM-dd'),
-      label: formatDayLabel(r.date),
-      date: r.date,
-      ...LEVELS.reduce<Record<string, number | null>>((acc, lvl) => {
-        acc[`l${lvl}`] = r.hasLog ? r.levels[lvl] : null;
-        return acc;
-      }, {}),
-    }));
-  }, [rows]);
+    // Last N days up to today (or the flock's closing day, if earlier)
+    const today = startOfDay(new Date());
+    const end = rows.length && rows[rows.length - 1].date < today ? rows[rows.length - 1].date : today;
+    const start = addDays(end, -(chartRange - 1));
+    return rows
+      .filter((r) => r.date >= start && r.date <= end)
+      .map((r) => ({
+        key: format(r.date, 'yyyy-MM-dd'),
+        label: formatDayLabel(r.date),
+        date: r.date,
+        ...LEVELS.reduce<Record<string, number | null>>((acc, lvl) => {
+          acc[`l${lvl}`] = r.hasLog ? r.levels[lvl] : null;
+          return acc;
+        }, {}),
+      }));
+  }, [rows, chartRange]);
 
   if (loading) {
     return (
@@ -269,10 +278,26 @@ export function ProductionLevels({ flock }: { flock: Flock }) {
         {/* SAĞ: 7 GRAFİK */}
         <div className="col-span-10 lg:col-span-5">
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="p-3 border-b border-slate-100 bg-slate-50/50">
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/50">
               <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                 Kat Grafikleri
               </h3>
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Grafik aralığı">
+                {CHART_RANGES.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="tab"
+                    aria-selected={chartRange === r}
+                    onClick={() => setChartRange(r)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      chartRange === r ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Son {r} gün
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="max-h-[70vh] overflow-auto p-3 bg-slate-50">
