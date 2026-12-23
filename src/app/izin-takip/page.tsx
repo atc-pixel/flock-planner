@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
 import {
-  addDoc,
   collection,
   doc,
   onSnapshot,
@@ -13,11 +12,10 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
-  updateDoc,
   where,
 } from "firebase/firestore";
 import { addMonths, format } from "date-fns";
-import { FileDown, Loader2 } from "lucide-react";
+import { CalendarRange, FileDown, Loader2 } from "lucide-react";
 
 import { auth, db } from "@/lib/firebase";
 import type { EntriesByWorkerAndDay, LeaveEntry, LeaveStatus, SegmentedView, Worker } from "@/components/izin-takip/types";
@@ -28,7 +26,9 @@ import { MonthlyGrid } from "@/components/izin-takip/MonthlyGrid";
 import { monthRange, ymd } from "@/components/izin-takip/monthUtils";
 import { ReportPanel } from "@/components/izin-takip/ReportPanel";
 import { WorkersPanel } from "@/components/izin-takip/WorkersPanel";
+import { addWorker, deactivateWorker, parsePeriods, reactivateWorker } from "@/components/izin-takip/workersApi";
 import { PdfExportModal } from "@/components/izin-takip/PdfExportModal";
+import { YearlyExportModal } from "@/components/izin-takip/YearlyExportModal";
 import { statusColorClasses, statusLabel } from "@/components/izin-takip/statusStyle";
 
 function toEntriesMap(entries: LeaveEntry[]): EntriesByWorkerAndDay {
@@ -60,6 +60,7 @@ export default function IzinTakipPage() {
   const [selectedWorkerId, setSelectedWorkerId] = useState("");
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [isPdfOpen, setIsPdfOpen] = useState(false);
+  const [isYearlyOpen, setIsYearlyOpen] = useState(false);
 
   const existingEntry = useMemo(() => {
     if (!selectedWorkerId) return null;
@@ -89,6 +90,7 @@ export default function IzinTakipPage() {
           id: d.id,
           name: String(data?.name ?? ""),
           isActive: Boolean(data?.isActive ?? true),
+          periods: parsePeriods(data?.periods),
         };
       });
       setWorkers(list);
@@ -158,6 +160,17 @@ export default function IzinTakipPage() {
               >
                 <FileDown size={14} />
                 PDF Export
+              </button>
+            )}
+            {view === "rapor" && (
+              <button
+                type="button"
+                onClick={() => setIsYearlyOpen(true)}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-extrabold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                title="Aktif personelin yıllık izin ve rapor dökümü"
+              >
+                <CalendarRange size={14} />
+                Yıllık PDF
               </button>
             )}
             <button
@@ -265,20 +278,9 @@ export default function IzinTakipPage() {
         {view === "personel" && (
           <WorkersPanel
             workers={workers}
-            onAddWorker={async (name) => {
-              await addDoc(collection(db, "workers"), {
-                name,
-                isActive: true,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-            }}
-            onToggleActive={async (workerId, nextActive) => {
-              await updateDoc(doc(db, "workers", workerId), {
-                isActive: nextActive,
-                updatedAt: serverTimestamp(),
-              });
-            }}
+            onAddWorker={addWorker}
+            onDeactivate={deactivateWorker}
+            onReactivate={reactivateWorker}
           />
         )}
 
@@ -291,6 +293,12 @@ export default function IzinTakipPage() {
         monthLabel={monthLabel}
         workers={workers}
         entries={entries}
+      />
+      <YearlyExportModal
+        isOpen={isYearlyOpen}
+        onClose={() => setIsYearlyOpen(false)}
+        initialYear={monthAnchor.getFullYear()}
+        workers={workers}
       />
     </div>
   );
