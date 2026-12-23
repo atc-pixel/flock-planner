@@ -1,6 +1,6 @@
 // Pure logic for the flock-based feed registry. No Firestore here.
-import { addDays, format, startOfDay } from 'date-fns';
-import { Flock, INITIAL_COOPS } from '@/lib/utils';
+import { addDays, addWeeks, format, startOfDay } from 'date-fns';
+import { Flock, INITIAL_COOPS, RULES } from '@/lib/utils';
 
 export const VIEW_PAST_DAYS = 70;
 export const VIEW_FUTURE_DAYS = 7;
@@ -26,9 +26,19 @@ export type FlockColumn = {
   lastDay?: Date; // closedDate
 };
 
+/**
+ * Transfer date as the planner shows it: the saved date, or hatch + 13 weeks when none is set
+ * (same default as calculateTimeline). Undefined for flocks without a chick building.
+ */
+export function transferOf(flock: Flock): Date | undefined {
+  if (!flock.chickCoopId || !flock.hatchDate) return flock.transferDate;
+  return flock.transferDate ?? addWeeks(flock.hatchDate, RULES.transferRangeStart);
+}
+
 /** Building (coop) the flock is in on a given day, from the planner's transfer date. */
 export function flockCoopOn(flock: Flock, date: Date): string {
-  const inChick = flock.transferDate && startOfDay(date) < startOfDay(flock.transferDate);
+  const t = transferOf(flock);
+  const inChick = t && startOfDay(date) < startOfDay(t);
   return (inChick ? flock.chickCoopId : undefined) || flock.coopId;
 }
 
@@ -36,13 +46,15 @@ export function phaseOn(col: FlockColumn, date: Date): DayPhase {
   const d = startOfDay(date);
   if (d < col.firstDay || (col.lastDay && d > col.lastDay)) return 'none';
   if (d < startOfDay(col.flock.hatchDate)) return 'prep';
-  const t = col.flock.transferDate;
+  const t = transferOf(col.flock);
   if (t && d < startOfDay(t)) return col.flock.chickCoopId ? 'chick' : 'hen';
   return 'hen';
 }
 
-export const isTransferDay = (flock: Flock, date: Date) =>
-  !!flock.transferDate && dayKey(flock.transferDate) === dayKey(date);
+export const isTransferDay = (flock: Flock, date: Date) => {
+  const t = transferOf(flock);
+  return !!t && dayKey(t) === dayKey(date);
+};
 
 /** One fixed column per building: T1..T6, C1, C2. */
 export type CoopSlot = { coopId: string; coopName: string; col?: FlockColumn };
