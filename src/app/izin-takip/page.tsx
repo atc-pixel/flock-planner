@@ -167,7 +167,7 @@ export default function IzinTakipPage() {
                 type="button"
                 onClick={() => setIsYearlyOpen(true)}
                 className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-extrabold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                title="Aktif personelin yıllık izin ve rapor dökümü"
+                title="Aktif personelin yıllık izin ve rapor gün sayıları"
               >
                 <CalendarRange size={14} />
                 Yıllık PDF

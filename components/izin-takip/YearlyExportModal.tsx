@@ -2,12 +2,9 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { collection, getDocs, orderBy, query, Timestamp, where } from "firebase/firestore";
-import { format } from "date-fns";
-import { tr } from "date-fns/locale";
 import { CalendarRange, Loader2, Printer, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import type { LeaveEntry, LeaveStatus, Worker } from "./types";
-import { statusLabel } from "./statusStyle";
 
 // Leave and sick-report days (excuse, Pazar mesaisi and full work days are not part of this list)
 const INCLUDED: LeaveStatus[] = ["LEAVE_FULL", "LEAVE_HALF", "REPORT"];
@@ -36,58 +33,36 @@ function buildRows(workers: Worker[], entries: LeaveEntry[]): Row[] {
     });
 }
 
-const summary = (c: Record<string, number>) =>
-  `Tam gün izin: <b>${c.LEAVE_FULL}</b> · Yarım gün izin: <b>${c.LEAVE_HALF}</b> · Rapor: <b>${c.REPORT}</b>`;
-
 function buildPrintHtml(year: number, rows: Row[]): string {
-  const withData = rows.filter((r) => r.entries.length > 0);
-  const without = rows.filter((r) => r.entries.length === 0);
-  const sections = withData
+  const total = (k: LeaveStatus) => rows.reduce((n, r) => n + r.counts[k], 0);
+  const body = rows
     .map(
-      (r) => `
-      <section>
-        <h2>${esc(r.worker.name)}</h2>
-        <div class="sum">${summary(r.counts)}</div>
-        <table>
-          <thead><tr><th style="width:90px">Tarih</th><th style="width:90px">Gün</th><th style="width:120px">Tür</th><th>Not</th></tr></thead>
-          <tbody>
-            ${r.entries
-              .map(
-                (e) =>
-                  `<tr><td>${format(e.date, "dd.MM.yyyy")}</td><td>${format(e.date, "EEEE", { locale: tr })}</td><td>${esc(statusLabel(e.status))}</td><td>${esc(
-                    String(e.note ?? "").trim()
-                  )}</td></tr>`
-              )
-              .join("")}
-          </tbody>
-        </table>
-      </section>`
+      (r) =>
+        `<tr><td>${esc(r.worker.name)}</td><td class="n">${r.counts.LEAVE_FULL}</td><td class="n">${r.counts.LEAVE_HALF}</td><td class="n">${r.counts.REPORT}</td></tr>`
     )
     .join("");
   return `<!doctype html><html><head><meta charset="utf-8" />
-    <title>İzin ve Rapor Dökümü ${year}</title>
+    <title>İzin ve Rapor Özeti ${year}</title>
     <style>
       * { box-sizing: border-box; }
       body { font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 24px; color: #0f172a; }
       h1 { font-size: 18px; margin: 0 0 4px 0; }
       .meta { font-size: 12px; color: #475569; margin-bottom: 14px; }
-      section { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; break-inside: avoid; }
-      h2 { font-size: 14px; margin: 0 0 4px 0; }
-      .sum { font-size: 11px; color: #334155; margin-bottom: 6px; }
-      table { width: 100%; border-collapse: collapse; font-size: 11px; }
-      th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
-      th { color: #64748b; font-weight: 700; }
-      .none { font-size: 11px; color: #64748b; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #e2e8f0; }
+      th { color: #475569; font-weight: 700; background: #f8fafc; }
+      .n { text-align: center; width: 110px; }
+      tfoot td { font-weight: 800; border-top: 2px solid #94a3b8; }
+      tr { break-inside: avoid; }
       @media print { body { margin: 10mm; } }
     </style></head><body>
-    <h1>İzin ve Rapor Dökümü · ${year}</h1>
-    <div class="meta">Aktif personel · 01.01.${year} – 31.12.${year} · Tam gün izin, yarım gün izin ve rapor günleri; gün adı ve notlarıyla.</div>
-    ${sections || '<div class="none">Bu yıl için izin veya rapor kaydı yok.</div>'}
-    ${
-      without.length
-        ? `<div class="none"><b>Kaydı olmayan aktif personel:</b> ${without.map((r) => esc(r.worker.name)).join(", ")}</div>`
-        : ""
-    }
+    <h1>İzin ve Rapor Özeti · ${year}</h1>
+    <div class="meta">Aktif personel · 01.01.${year} – 31.12.${year} · gün sayıları</div>
+    <table>
+      <thead><tr><th>Personel</th><th class="n">Tam gün izin</th><th class="n">Yarım gün izin</th><th class="n">Rapor</th></tr></thead>
+      <tbody>${body}</tbody>
+      <tfoot><tr><td>Toplam</td><td class="n">${total("LEAVE_FULL")}</td><td class="n">${total("LEAVE_HALF")}</td><td class="n">${total("REPORT")}</td></tr></tfoot>
+    </table>
     </body></html>`;
 }
 
@@ -174,8 +149,8 @@ export function YearlyExportModal({
               <CalendarRange size={18} className="text-slate-700" />
             </div>
             <div>
-              <div className="text-sm font-black text-slate-900">Yıllık İzin ve Rapor Dökümü</div>
-              <div className="text-xs text-slate-500 font-medium">Aktif personel · notlarıyla</div>
+              <div className="text-sm font-black text-slate-900">Yıllık İzin ve Rapor Özeti</div>
+              <div className="text-xs text-slate-500 font-medium">Aktif personel · gün sayıları</div>
             </div>
           </div>
           <button onClick={onClose} className="p-2 hover:bg-white rounded-xl transition-colors" title="Kapat">
@@ -210,7 +185,7 @@ export function YearlyExportModal({
             </button>
           </div>
           <div className="text-xs text-slate-500">
-            Tam gün izin, yarım gün izin ve rapor günleri tarih, gün adı ve notlarıyla listelenir. Yazdır penceresinden
+            Aktif personelin tam gün izin, yarım gün izin ve rapor gün sayıları tablo olarak çıkar. Yazdır penceresinden
             &quot;PDF olarak kaydet&quot; seçin.
           </div>
 
