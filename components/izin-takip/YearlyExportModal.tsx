@@ -3,13 +3,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { collection, getDocs, orderBy, query, Timestamp, where } from "firebase/firestore";
 import { format } from "date-fns";
+import { tr } from "date-fns/locale";
 import { CalendarRange, Loader2, Printer, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import type { LeaveEntry, LeaveStatus, Worker } from "./types";
 import { statusLabel } from "./statusStyle";
 
-// Leave and sick-report days (Pazar mesaisi and full work days are not part of this list)
-const INCLUDED: LeaveStatus[] = ["LEAVE_FULL", "LEAVE_HALF", "EXCUSE", "REPORT"];
+// Leave and sick-report days (excuse, Pazar mesaisi and full work days are not part of this list)
+const INCLUDED: LeaveStatus[] = ["LEAVE_FULL", "LEAVE_HALF", "REPORT"];
 
 type Row = { worker: Worker; entries: LeaveEntry[]; counts: Record<string, number> };
 
@@ -36,7 +37,7 @@ function buildRows(workers: Worker[], entries: LeaveEntry[]): Row[] {
 }
 
 const summary = (c: Record<string, number>) =>
-  `Tam gün izin: <b>${c.LEAVE_FULL}</b> · Yarım gün izin: <b>${c.LEAVE_HALF}</b> · Mazeret: <b>${c.EXCUSE}</b> · Rapor: <b>${c.REPORT}</b>`;
+  `Tam gün izin: <b>${c.LEAVE_FULL}</b> · Yarım gün izin: <b>${c.LEAVE_HALF}</b> · Rapor: <b>${c.REPORT}</b>`;
 
 function buildPrintHtml(year: number, rows: Row[]): string {
   const withData = rows.filter((r) => r.entries.length > 0);
@@ -48,12 +49,12 @@ function buildPrintHtml(year: number, rows: Row[]): string {
         <h2>${esc(r.worker.name)}</h2>
         <div class="sum">${summary(r.counts)}</div>
         <table>
-          <thead><tr><th style="width:90px">Tarih</th><th style="width:120px">Tür</th><th>Not</th></tr></thead>
+          <thead><tr><th style="width:90px">Tarih</th><th style="width:90px">Gün</th><th style="width:120px">Tür</th><th>Not</th></tr></thead>
           <tbody>
             ${r.entries
               .map(
                 (e) =>
-                  `<tr><td>${format(e.date, "dd.MM.yyyy")}</td><td>${esc(statusLabel(e.status))}</td><td>${esc(
+                  `<tr><td>${format(e.date, "dd.MM.yyyy")}</td><td>${format(e.date, "EEEE", { locale: tr })}</td><td>${esc(statusLabel(e.status))}</td><td>${esc(
                     String(e.note ?? "").trim()
                   )}</td></tr>`
               )
@@ -80,7 +81,7 @@ function buildPrintHtml(year: number, rows: Row[]): string {
       @media print { body { margin: 10mm; } }
     </style></head><body>
     <h1>İzin ve Rapor Dökümü · ${year}</h1>
-    <div class="meta">Aktif personel · 01.01.${year} – 31.12.${year} · Tam gün izin, yarım gün izin, mazeret ve rapor günleri, notlarıyla.</div>
+    <div class="meta">Aktif personel · 01.01.${year} – 31.12.${year} · Tam gün izin, yarım gün izin ve rapor günleri; gün adı ve notlarıyla.</div>
     ${sections || '<div class="none">Bu yıl için izin veya rapor kaydı yok.</div>'}
     ${
       without.length
@@ -209,7 +210,7 @@ export function YearlyExportModal({
             </button>
           </div>
           <div className="text-xs text-slate-500">
-            Tam gün izin, yarım gün izin, mazeret ve rapor günleri tarih ve notlarıyla listelenir. Yazdır penceresinden
+            Tam gün izin, yarım gün izin ve rapor günleri tarih, gün adı ve notlarıyla listelenir. Yazdır penceresinden
             &quot;PDF olarak kaydet&quot; seçin.
           </div>
 
@@ -227,9 +228,7 @@ export function YearlyExportModal({
                     <th className="p-2 text-left">Personel</th>
                     <th className="p-2 text-center">Tam gün</th>
                     <th className="p-2 text-center">Yarım gün</th>
-                    <th className="p-2 text-center">Mazeret</th>
                     <th className="p-2 text-center">Rapor</th>
-                    <th className="p-2 text-center">Notlu gün</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -238,9 +237,7 @@ export function YearlyExportModal({
                       <td className="p-2 font-bold text-slate-800">{r.worker.name}</td>
                       <td className="p-2 text-center">{r.counts.LEAVE_FULL}</td>
                       <td className="p-2 text-center">{r.counts.LEAVE_HALF}</td>
-                      <td className="p-2 text-center">{r.counts.EXCUSE}</td>
                       <td className="p-2 text-center">{r.counts.REPORT}</td>
-                      <td className="p-2 text-center">{r.entries.filter((e) => String(e.note ?? "").trim()).length}</td>
                     </tr>
                   ))}
                 </tbody>
