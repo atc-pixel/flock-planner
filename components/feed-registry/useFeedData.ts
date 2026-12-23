@@ -7,7 +7,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Flock } from '@/lib/utils';
-import { buildSlots, CoopSlot, dayKey, FeedCell, FeedField, flockCoopOn, FlockColumn } from './feedModel';
+import { buildSlots, CoopSlot, dayKey, FeedCell, FeedField, flockCoopOn, FlockColumn, transferOf } from './feedModel';
 
 export type FlockFeedData = {
   cells: Map<string, FeedCell>; // dayKey -> saved feed log
@@ -113,7 +113,8 @@ export function useFeedData(viewStart: Date, viewEnd: Date) {
       // Lookback: find, per flock, the last 'Mevcut' reading before the view. Not needed before the
       // flock's first day, nor before its transfer (intervals restart on the transfer day).
       const bound = (c: FlockColumn) => {
-        const t = c.flock.transferDate && startOfDay(c.flock.transferDate);
+        const tr = transferOf(c.flock);
+        const t = tr && startOfDay(tr);
         return t && t <= viewStart && t > c.firstDay ? t : c.firstDay;
       };
       const anchor = new Map<string, Date>();
